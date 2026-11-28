@@ -25,7 +25,7 @@ KEY_CODE_YES:
 
 #ifndef MAZES_N_THINGS_KEYS_H
 #define MAZES_N_THINGS_KEYS_H
-#include <ncurses.h>
+#include "ncurses_compat.h"
 
 namespace mazes_n_things {
 

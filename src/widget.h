@@ -22,7 +22,7 @@ Widget controllers: input-to-model logic.
 #ifndef MAZES_N_THINGS_WIDGET_H
 #define MAZES_N_THINGS_WIDGET_H
 
-#include <ncurses.h>
+#include "ncurses_compat.h"
 
 #include <cstddef>
 #include <memory>

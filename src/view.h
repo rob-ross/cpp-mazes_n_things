@@ -8,7 +8,7 @@
 #ifndef MAZES_N_THINGS_VIEW_H
 #define MAZES_N_THINGS_VIEW_H
 
-#include <ncurses.h>
+#include "ncurses_compat.h"
 #include <vector>
 
 #include "ncutils.h"

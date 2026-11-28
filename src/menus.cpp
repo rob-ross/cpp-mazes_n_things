@@ -41,7 +41,7 @@ rather than using symbols.
 
 #include "menus.h"
 
-#include <ncurses.h>
+#include "ncurses_compat.h"
 #include <panel.h>
 #include <cstdlib>
 #include <cassert>

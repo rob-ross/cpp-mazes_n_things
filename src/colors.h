@@ -8,7 +8,7 @@
 #ifndef MAZES_N_THINGS_COLORS_H
 #define MAZES_N_THINGS_COLORS_H
 
-#include <ncurses.h>
+#include "ncurses_compat.h"
 
 #include <format>
 #include <string>

@@ -9,7 +9,7 @@
 #ifndef MAZES_N_THINGS_MENU_H
 #define MAZES_N_THINGS_MENU_H
 
-#include <ncurses.h>
+#include "ncurses_compat.h"
 #include <menu.h>
 #include <panel.h>
 

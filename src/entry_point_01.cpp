@@ -4,7 +4,7 @@
 //
 //  Copyright (c) 2026.  All rights reserved.
 
-#include <ncurses.h>
+#include "ncurses_compat.h"
 #include <panel.h>
 
 #include <iostream>
