@@ -473,8 +473,6 @@ bool process_menubar_click( const WidgetContext& context, MenuBarModel& mb, cons
     wnoutrefresh( context.win );
     if (menu_index != -1) {
         // click in a menu bar title
-        // todo temp debug
-        menu_index = -1; // force memory access ASAN err
         log_printlnf("You clicked on the %s menu title at r:%d c:%d, menu_index=%d.",
             mb.titles[menu_index].text.c_str(), event.y, event.x, menu_index);
         const int menu_id =  mb.menus[menu_index].id;
