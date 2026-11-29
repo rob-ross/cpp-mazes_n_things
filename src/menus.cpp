@@ -44,6 +44,7 @@ rather than using symbols.
 #include "ncurses_compat.h"
 #include <panel.h>
 #include <cstdlib>
+#include <cwchar>
 #include <cassert>
 #include <string.h> // for strdup
 #include "ncutils.h"
@@ -57,11 +58,139 @@ constexpr char LINE_SEP_CHAR = '-';
 constexpr char LINE_SEP_STR[2] = {LINE_SEP_CHAR, '\0'};
 
 
-void MenuBarView::draw(const WidgetContext& context, const MenuBarModel& model) {
+// -----------------------------------------------------------------
+//   Menu
+// -----------------------------------------------------------------
+
+
+
+void MenuView::draw( const WidgetContext& context, const MenuModel& model) {
+    // we assume context.win is the subwindow to draw into. we can always get the parent border window from this if needed
+    WINDOW *win = context.win;
+    // for now, we just draw the titles.
+    werase(win);
+    wmove(win, 0,0);
+    constexpr chtype line_ch = L'─';
+    Bounds win_bounds = window_bounds(win);
+    int selected_index = model.selected_item;
+    int item_count = static_cast<int>(model.items.size());
+
+    for (int i = 0; i < item_count; ++i) {
+        // determine colors
+        unsigned color_pair{};
+        if ( model.items[i].is_separator || model.items[i].is_disabled ) {
+            color_pair = CP_MENU_BODY_DISABLED;
+        } else if ( i == selected_index ) {
+            color_pair = CP_MENU_BODY_HIGHLIGHT;
+        }
+        if (color_pair) wattron(win, color_pair);
+        wmove(win, i, 0);
+        if ( model.items[i].is_separator ) {
+            whline(win, 0, win_bounds.size.width);
+        } else {
+            // name is left-aligned, and we pad with spaces to the end of the window so highlighted selection
+            // spans the entire window.
+            wprintw(win, "%-*s", win_bounds.size.width, model.items[i].name.c_str());
+
+            // print mnemonic right-justified.
+            wchar_t buf[32]{};
+            size_t ret = std::mbstowcs(buf, model.items[i].desc.c_str(), 31);
+            int right_pos = win_bounds.size.width - 1;
+            int num_wchars = static_cast<int>( std::wcslen(buf) );
+            // print mnemonic chars from right to left
+            for (int x = num_wchars; x > 0; x-- ) {
+                wmove(win, i, right_pos - (num_wchars - x) );
+                wprintw(win, "%lc", buf[x-1]);
+            }
+        }
+        if (color_pair) wattroff(win, color_pair);
+    }
+
+    if (is_subwin(win)) {
+        // handles case were parent window is a border window
+        WINDOW * parent_win = wgetparent(win);
+        if (parent_win) {
+            touchwin(parent_win);
+            wnoutrefresh( parent_win );
+        }
+    } else {
+        wnoutrefresh(win);
+    }
+}
+
+// return the index of the next enabled item that follows
+// the model[start_index] item.
+int next_enabled_menu_item(MenuModel& model, int start_index) {
+    const int count = static_cast<int>(model.items.size());
+    start_index = start_index < 0 ? - 1 : start_index;
+    int i = start_index + 1;
+    while ( i < count ) {
+        if ( ! model.items[i].is_disabled) {
+           return i;
+        }
+        i++;
+    }
+    // no enabled item after start_index
+    return -1;
+}
+
+// return the index of the previous enabled item that precedes
+// the model[start_index] item.
+int prev_enabled_menu_item(MenuModel& model, int start_index) {
+    const int count = static_cast<int>(model.items.size());
+    start_index = (start_index < 0 || start_index >= count) ?  count : start_index;
+    int i = start_index - 1;
+    while ( i >= 0 ) {
+        if ( ! model.items[i].is_disabled) {
+            return i;
+        }
+        i--;
+    }
+    // no enabled item before start_index
+    return -1;
+}
+
+// handle arrow up and down to select next item.
+void MenuController::handle_key( const WidgetContext& context, MenuModel& model,  MenuView& view, int key) {
+
+    switch (key) {
+
+        case KEY_DOWN:
+        case KEY_UP:    {
+            int result;
+            if (key == KEY_DOWN) {
+                result = next_enabled_menu_item(model, model.selected_item );
+            } else {
+                result = prev_enabled_menu_item(model, model.selected_item );
+            }
+            if (result != -1 ) {
+                // new selected item. update model and draw it
+                model.selected_item = result;
+                view.draw(context, model);
+            }
+            break;
+        }
+    }
+}
+
+bool MenuController::handle_mouse_event( const WidgetContext& context, MenuModel& model,  MenuView& view, const MEVENT &event ) {
+    log_printlnf("MenuController::handle_mouse_event");
+    return false;
+}
+
+// -----------------------------------------------------------------
+//   Menu bar
+// -----------------------------------------------------------------
+
+
+
+void MenuBarView::draw( const WidgetContext& context, const MenuBarModel& model) {
     WINDOW * menubar_win = context.win;
     werase(menubar_win);
     for (const auto& title : model.titles) {
         wmove(menubar_win, 0, title.range.start);
+        // use CP_MENU_BODY_HIGHLIGHT for the selected item, if any
+        // use CP_MENU_BODY_DISABLED for non-selectable items
         wprintw(menubar_win, "%s", title.text.c_str());
     }
     wnoutrefresh(context.win);
@@ -101,6 +230,59 @@ void draw_menu_separators(MENU *menu) {
     touchwin(menu_win(menu));
 }
 
+WINDOW * create_menu_window( std::vector<MenuItemModel> &item_data, Coordinate origin) {
+    int item_count = static_cast<int>(item_data.size());
+
+    int subwin_rows, subwin_cols;
+    // determine the minimum size needed for the inner menu sub window
+    WINDOW * offscreen = newpad(1, 100);
+    int max_name_width{};
+    int max_desc_width{};
+
+    for (auto& item : item_data) {
+        werase(offscreen);
+        wmove(offscreen, 0, 0 );
+        wprintw(offscreen, "%s", item.name.c_str());
+        int curx = getcurx(offscreen);
+        if ( curx > max_name_width ) {
+            max_name_width = curx;
+        }
+        wmove(offscreen, 0, 0 );
+        wprintw(offscreen, "%s", item.desc.c_str());
+        curx = getcurx(offscreen);
+        if ( curx > max_desc_width ) {
+            max_desc_width = curx;
+        }
+
+        item.is_separator = (item.name[0] == LINE_SEP_CHAR);
+        if (item.is_separator) {
+            item.is_disabled = true;
+        }
+
+    }
+    delwin(offscreen);
+    max_name_width = max_name_width >= 10 ? max_name_width  : 10;
+    int window_width = max_name_width + 1 + max_desc_width;
+
+    WINDOW * main_win = newwin( item_count + 2, window_width + 2, origin.y, origin.x);
+    WINDOW * sub_win  = derwin(main_win, item_count, window_width, 1, 1);
+
+    keypad(main_win, true);  // Allow the menu window to capture arrow keys natively
+    keypad(sub_win, true);
+
+    wbkgd(main_win, CP_MENU_BODY);
+    wbkgd(sub_win, CP_MENU_BODY);
+
+    // todo allow user to specify if boxes are draw around menu items as a setting.
+#if (0)
+    wattron(main_win, CP_MENU_BODY_DISABLED);
+    box(main_win, 0, 0);
+    wattroff(main_win, CP_MENU_BODY_DISABLED);
+#endif
+
+
+    return sub_win;
+}
 
 MENU * create_menu(const std::vector<MenuItemModel> &item_data, Coordinate origin) {
 
@@ -283,9 +465,9 @@ struct dropdown_state {
         return { .menu_index = index, .menu_id = menu_id, .popup = popup };
     }
 
-    [[nodiscard]] MENU * target_menu() const {
-        return popup.menu();
-    }
+    // [[nodiscard]] MENU * target_menu() const {
+    //     return popup.menu();
+    // }
 
     [[nodiscard]] WINDOW * menu_window() const {
         return popup.window();
@@ -293,14 +475,15 @@ struct dropdown_state {
 
 };
 
-void activate_menubar_menu_dropdown( const WidgetContext &context,
+void activate_menubar_menu_dropdown( const WidgetContext &menubar_context,
             const int menu_index, MenuBarModel &mb, MenuPopupManager &pm) {
 
     dropdown_state state = dropdown_state::state_for_menu(menu_index, mb, pm);
 
     // create a panel for displaying the menu on top of existing Layouts
     PANEL *target_panel = new_panel( state.menu_window() );
-    display_dropdown(target_panel, state.target_menu() );
+    // display_dropdown(target_panel, state.target_menu() );
+    state.popup.show(target_panel, menubar_context.bounds.position);
 
     int menu_ch;
     bool in_menu = true;
@@ -321,28 +504,30 @@ void activate_menubar_menu_dropdown( const WidgetContext &context,
             }
             break;
 
-            case KEY_DOWN: {
-                navigate_menu(state.target_menu(), REQ_DOWN_ITEM);
-                draw_menu_separators(state.target_menu());
-            }
-            break;
 
-            case KEY_UP: {
-                navigate_menu(state.target_menu(), REQ_UP_ITEM);
-                draw_menu_separators(state.target_menu());
+            case KEY_UP:
+            case KEY_DOWN: {
+                Bounds win_bounds = window_bounds(state.popup.subwindow());
+                WidgetContext menu_context{. bounds = win_bounds, .win = state.popup.subwindow()};
+                state.popup.handle_key(menu_context, menu_ch);
+                // navigate_menu(state.target_menu(), REQ_DOWN_ITEM);
+                // draw_menu_separators(state.target_menu());
+                break;
             }
-            break;
+
 
             case '\n': {
                 // Enter key
-                ITEM *cur = current_item(state.target_menu());
-                if (cur != nullptr && (item_opts(cur) & O_SELECTABLE) ) {
-                    const char *name = item_name(cur);
+                int curr_item_index = state.popup.model.selected_item;
+                if (curr_item_index != -1 ) {
+                    Bounds win_bounds = window_bounds(state.popup.subwindow());
+                    WidgetContext menu_context{. bounds = win_bounds, .win = state.popup.subwindow()};
                     // (Optional) Store selection details or trigger a callback here
-                    log_printlnf("menu item #%d selected: %s", item_index(cur), name );
+                    log_printlnf("menu item #%d selected: %s",
+                        curr_item_index, state.popup.model.items[curr_item_index].name.c_str() );
+                    state.popup.view.blink_selected_menu_item(menu_context, state.popup.model);
 
-                    blink_selected_menu_item(state.target_menu());
-
+                    // blink_selected_menu_item(state.target_menu());
                 }
                 in_menu = false;
             }
@@ -365,8 +550,9 @@ void activate_menubar_menu_dropdown( const WidgetContext &context,
                 state = dropdown_state::state_for_menu(new_menu_index, mb, pm);
                 replace_panel( target_panel, state.menu_window() );
 
-                highlight_menubar_title(context, mb, state.menu_index );
-                display_dropdown(target_panel, state.target_menu() );
+                highlight_menubar_title(menubar_context, mb, state.menu_index );
+                // display_dropdown(target_panel, state.target_menu() );
+                state.popup.show(target_panel, menubar_context.bounds.position);
 
                 break;
             }
@@ -376,7 +562,7 @@ void activate_menubar_menu_dropdown( const WidgetContext &context,
                 if (getmouse(&event) == OK) {
                     if (event.bstate & ( BUTTON1_PRESSED | BUTTON1_CLICKED)) {
                         const Coordinate pos{.x = event.x, .y = event.y};
-                        Bounds menubar_bounds = window_bounds(context.win);
+                        Bounds menubar_bounds = window_bounds(menubar_context.win);
                         if ( !menubar_bounds.contains(pos) &&  !popup_contains_pos(state.popup, pos ) ) {
                              // if click not in menu bar and not in current menu we can dismiss the menu popup.
                             in_menu = false;
@@ -395,15 +581,26 @@ void activate_menubar_menu_dropdown( const WidgetContext &context,
                             // if selectable, select that item and dismiss the menu popup
                             Coordinate win_pos = { pos.x, pos.y};
                             if (wmouse_trafo( state.popup.subwindow(), &win_pos.y, &win_pos.x, false )) {
-                                ITEM ** items = menu_items( state.popup.menu() );
-                                ITEM * item = items[win_pos.y];
-                                log_printf("KEY_MOUSE: item pos.y = %d, name=%s\n",win_pos.y, item_name(item));
-                                if (item_opts(item) & O_SELECTABLE ) {
-                                    set_current_item( state.popup.menu(), item);
-                                    blink_selected_menu_item( state.target_menu());
+                                log_printf("KEY_MOUSE: item pos.y = %d, name=%s\n",
+                                    win_pos.y, state.popup.model.items[win_pos.y].name.c_str());
+
+                                if ( !state.popup.model.items[win_pos.y].is_disabled ) {
+                                    Bounds win_bounds = window_bounds(state.popup.subwindow());
+                                    WidgetContext menu_context{. bounds = win_bounds, .win = state.popup.subwindow()};
+                                    state.popup.model.selected_item = win_pos.y;
+                                    state.popup.view.blink_selected_menu_item(menu_context, state.popup.model);
                                     in_menu = false;
                                     break;
                                 }
+                                // ITEM ** items = menu_items( state.popup.menu() );
+                                // ITEM * item = items[win_pos.y];
+                                // log_printf("KEY_MOUSE: item pos.y = %d, name=%s\n",win_pos.y, item_name(item));
+                                // if (item_opts(item) & O_SELECTABLE ) {
+                                //     set_current_item( state.popup.menu(), item);
+                                //     blink_selected_menu_item( state.target_menu());
+                                //     in_menu = false;
+                                //     break;
+                                // }
                             }
 
                         } else {
@@ -426,12 +623,13 @@ void activate_menubar_menu_dropdown( const WidgetContext &context,
                                 doupdate();
 
                                 state = dropdown_state::state_for_menu(clicked_menu_index, mb, pm);
-                                highlight_menubar_title(context, mb, clicked_menu_index);
+                                highlight_menubar_title(menubar_context, mb, clicked_menu_index);
 
                                 // replaces the panel's window with a new one
                                 replace_panel( target_panel, state.menu_window() );
 
-                                display_dropdown(target_panel, state.target_menu());
+                                // display_dropdown(target_panel, state.target_menu());
+                                state.popup.show(target_panel, menubar_context.bounds.position);
                                 break;
                             }
                         }
@@ -453,7 +651,7 @@ void activate_menubar_menu_dropdown( const WidgetContext &context,
 
     // 6. Tear down the modal view and restore the background perfectly
     hide_panel(target_panel);
-    highlight_menubar_title(context, mb, -1); // remove any highlighted title
+    highlight_menubar_title(menubar_context, mb, -1); // remove any highlighted title
     update_panels();
     doupdate();
 
