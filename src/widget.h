@@ -48,9 +48,9 @@ struct WidgetContext {
 
 struct IWidget {
     virtual ~IWidget() = default;
-    virtual void handle_key(int key) = 0;
+    virtual void handle_key( const WidgetContext& context, int key) = 0;
     virtual void draw(const WidgetContext&) = 0;
-    virtual bool handle_mouse_event(const WidgetContext& context, MEVENT event ) = 0;
+    virtual bool handle_mouse_event( const WidgetContext& context, MEVENT event ) = 0;
 };
 
 struct WindowDeleter {
@@ -64,38 +64,47 @@ struct WindowDeleter {
 using WindowPtr = std::unique_ptr<WINDOW, WindowDeleter>;
 
 template<class Model, class View, class Controller>
-class Widget final : public IWidget {
+class Widget : public IWidget {
 public:
     Model model;
     View view;
     Controller controller;
     // public for now. Should these be access methods?
-    bool is_focused{};
-    bool is_editable{};
-    bool is_disabled{};
-    bool is_invisible{};
-    bool is_animating{};
+
+    struct ViewState {
+        bool is_focused{}; // view property
+        bool is_editable{}; // model property?
+        bool is_disabled{};  // view property
+        bool is_invisible{}; // view property
+        bool is_animating{}; // view property
+    };
 
     Widget() = default;
 
-    Widget(const Model &model_, const View &view_, const Controller &controller_)
+    Widget( const Model &model_, const View &view_, const Controller &controller_)
         : model(model_),
           view(view_),
           controller(controller_) {
     }
 
-    void handle_key(int key) override {
-        controller.handle_key( model, key );
+    void handle_key(const WidgetContext& context, int key) override {
+        controller.handle_key( context, model, view, key );
     }
 
     bool handle_mouse_event(const WidgetContext& context, MEVENT event) override {
-        return controller.handle_mouse_event( context, model, event );
+        return controller.handle_mouse_event( context, model, view, event );
     }
 
     void draw( const WidgetContext& context) override {
         view.draw(context, model);
     }
 };
+
+
+// -----------------------------------------------------------------
+//   Region
+// -----------------------------------------------------------------
+
 
 struct Region {
     WindowPtr window;
@@ -137,7 +146,7 @@ struct Layout {
 
     void handle_key(int key) {
         if (focused_region < regions.size() && regions[focused_region].widget)
-            regions[focused_region].widget->handle_key(key);
+            regions[focused_region].widget->handle_key( regions[focused_region].make_context(), key);
     }
 
     void draw() {
