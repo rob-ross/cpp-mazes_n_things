@@ -9,7 +9,7 @@
 #ifndef MAZES_N_THINGS_NCUTILS_H
 #define MAZES_N_THINGS_NCUTILS_H
 
-#include <ncurses.h>
+#include "ncurses_compat.h"
 #include <string>
 
 namespace mazes_n_things {

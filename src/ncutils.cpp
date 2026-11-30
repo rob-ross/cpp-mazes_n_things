@@ -8,7 +8,7 @@
 
 #include "ncutils.h"
 
-#include <ncurses.h>
+#include "ncurses_compat.h"
 
 #include <csignal>   // signal.h
 #include <cstring>   // string.h

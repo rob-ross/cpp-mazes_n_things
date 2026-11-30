@@ -4,7 +4,7 @@
 //
 //  Copyright (c) 2026.  All rights reserved.
 
-#include <ncurses.h>
+#include "ncurses_compat.h"
 #include <panel.h>
 
 #include <iostream>
@@ -22,6 +22,18 @@ struct TextRange;
 
 namespace entry_point_1 {
 using namespace mazes_n_things;
+
+
+enum class ColorState { NONE, STARTED, CAN_CHANGE };
+
+struct GlobalState {
+    ColorState color_state{ColorState::NONE};
+    MenuPopupManager popup_manager;
+};
+
+constexpr int MENUBAR_HEIGHT = 1; // 1 row tall. width is screen width.
+constexpr int STATUS_REGION_HEIGHT = 3; // height is 2 but we need 1 row for border
+
 
 void init_app_colors() {
 
@@ -43,18 +55,14 @@ void init_app_colors() {
     init_pair(CPI_MENU_BAR_HIGHLIGHT, COLOR_LIGHTER_GREY, COLOR_GREY);
 
     init_pair(CPI_MENU_BODY, COLOR_WHITE, COLOR_DARKER_GREY);
-    init_pair(CPI_MENU_BODY_HIGHLIGHT, COLOR_WHITE, COLOR_BLUE);
+    init_pair(CPI_MENU_BODY_HIGHLIGHT, COLOR_LIGHTER_GREY, COLOR_GREY);
     init_pair(CPI_MENU_BODY_DISABLED, COLOR_GREY , COLOR_DARKER_GREY);
 
 
 }
 
-enum class ColorState { NONE, STARTED, CAN_CHANGE };
 
-struct GlobalState {
-    ColorState color_state{ColorState::NONE};
-    MenuPopupManager popup_manager;
-};
+
 
 // attempt to initialize ncursor's color system
 bool try_start_color(GlobalState * gstate) {
@@ -112,8 +120,7 @@ void test_colors() {
     // log_color_pairs( {.start = 0, .end = 3} );
 }
 
-constexpr int MENUBAR_HEIGHT = 1; // 1 row tall. width is screen width.
-constexpr int STATUS_REGION_HEIGHT = 3; // height is 2 but we need 1 row for border
+
 
 MenuBarModel create_menubar_model() {
     // create MenuBarModel
@@ -186,6 +193,7 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
     keypad(root_window, true);
     WindowPtr menubar_win{derwin(root_window, 1, cols, 0, 0)};
     keypad(menubar_win.get(), true);
+    wbkgd(menubar_win.get(), CP_MENU_BAR); // set background for the menubar window
     WindowPtr status_win{derwin(root_window, STATUS_REGION_HEIGHT, cols,
                                rows - STATUS_REGION_HEIGHT - 1, 0)};
 
@@ -200,31 +208,19 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
 
     const int menu_bar_beg_y = getbegy(menubar_win.get());
 
-    // create a ncurses MENU* for each MenuModel in the menubar
+    // create a ncurses WINDOW* for each MenuModel in the menubar
     for (size_t i{}; i < mbm.menus.size(); i++ ) {
         // display origin of menubar popup menus is one col to the left of the menu title and one row down
         Coordinate menu_origin{ .x= mbm.titles[i].range.start - 1, .y = menu_bar_beg_y + 1 };
-        MENU * menu = create_menu( mbm.menus[i].items, menu_origin );
+        // MENU * menu = create_menu( mbm.menus[i].items, menu_origin );
+        WINDOW * menu_window = create_menu_window(mbm.menus[i].items, menu_origin);
+        MenuView mv{};
+        MenuController mc{};
         // register the new menu with the MenuPopupManager
-        gstate.popup_manager.add_popup( mbm.menus[i].id, { menu, mbm.menus[i], menu_origin} );
+        gstate.popup_manager.add_popup( mbm.menus[i].id, { mbm.menus[i], mv, mc, menu_window,  menu_origin} );
     }
 
-    // Coordinate app_menu_origin{ .x= mbm.titles[0].range.start - 1, .y = menu_bar_beg_y + 1 };
-
-    // MENU * app_menu = create_menu( app_menu_item_data, app_menu_origin );
-
-    // static int menu_id = 0;
-
-    // MenuModel app_menu_model{menu_id++,mbm.titles[0].text, app_menu_item_data,  };
-    // mbm.menus.emplace_back( menu_id++,mbm.titles[0].text, app_menu_item_data );
-
-    // register the new menu with the MenuPopupManager
-    // MenuPopup mp{ app_menu, mbm.menus[0], app_menu_origin};
-    // gstate.popup_manager.add_popup( mbm.menus[0].id, mp);
-
-
-    using MenuBarWidget = Widget<MenuBarModel, MenuBarView, MenuBarController>;
-    auto mb_widget = std::make_unique<MenuBarWidget>(mbm, mbv, mbc);
+    auto mb_widget = std::make_unique<MenuBarWidget>(mbm, mbv, mbc, WT_MENUBAR);
 
     auto layout = std::make_shared<Layout>();
     layout->root_window = std::move(root_win);
@@ -243,7 +239,26 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
     return layout;
 }
 
-void main_event_loop(Layout& layout) {
+void resize_layout( Layout& layout ) {
+    // layout resize is always going to depend on the specific widgets and arrangements
+    // for now we only have the menubar to resize.
+    int new_rows, new_cols;
+    getmaxyx(stdscr, new_rows, new_cols);
+    WINDOW* mb_win = layout.menubar_region() ? layout.menubar_region()->window.get() : nullptr;
+    wresize(mb_win, 1, new_cols);
+    layout.draw();
+    touchwin(mb_win);
+
+    /*
+       if (!widget->is_resizeable_x() && !widget->is_resizeable_y()) {
+            return; // not resizeable
+        }
+        int new_lines = widget->is_resizeable_x() ? new_layout_bounds.size.width : getmaxx(window.get());
+        int new_rows  = widget->is_resizeable_y() ? new_layout_bounds.size.height : getmaxx(window.get());
+    */
+}
+
+void main_event_loop( Layout& layout ) {
     WINDOW * root_win = layout.root_window.get();
     bool is_running = true;
     while ( is_running ) {
@@ -288,13 +303,19 @@ void main_event_loop(Layout& layout) {
                 }
 
                 case KEY_RESIZE: {
-
+                    resize_layout(layout);
                     break;
                 }
 
                 case KEY_ALT_F2: {
                     // activate the menubar
                     log_printlnf("MEL: KEY_ALT_F2 pressed");
+                    const Region * mb_region = layout.menubar_region();
+                    if (mb_region) {
+                        log_printlnf("Found mb_region");
+                        WINDOW * win = mb_region->window.get();
+                        mb_region->widget->handle_key( {.bounds = window_bounds(win), .win = win }, ch);
+                    }
                     break;
                 }
 
@@ -400,7 +421,7 @@ int main(int argc, const char * logfile_path) {
     // background now has "default" colors assigned
     // in Terminal, this includes support for transparency. If the default terminal colors include
     // transparency, those are honored. This doesn't work in Ghosttty though.
-    wbkgd(stdscr, COLOR_PAIR(0));
+    // wbkgd(stdscr, COLOR_PAIR(0));
 
     // create the Layout
     // this Layout will have:

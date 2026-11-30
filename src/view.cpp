@@ -101,7 +101,7 @@ for example Quit events. If the global handler doesn't handle the event, the eve
 
 #include "view.h"
 
-#include <ncurses.h>
+#include "ncurses_compat.h"
 #include <vector>
 
 #include "ncutils.h"

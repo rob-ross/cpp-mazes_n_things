@@ -8,7 +8,7 @@
 #ifndef MAZES_N_THINGS_COLORS_H
 #define MAZES_N_THINGS_COLORS_H
 
-#include <ncurses.h>
+#include "ncurses_compat.h"
 
 #include <format>
 #include <string>
@@ -70,7 +70,7 @@ constexpr unsigned CP_MENU_BAR = COLOR_PAIR(CPI_MENU_BAR);
 constexpr unsigned CP_MENU_BAR_HIGHLIGHT = COLOR_PAIR(CPI_MENU_BAR_HIGHLIGHT);
 
 constexpr unsigned CP_MENU_BODY = COLOR_PAIR(CPI_MENU_BODY);
-constexpr unsigned CP_MENU_BODY_HIGHLIGHT = COLOR_PAIR(CPI_MENU_BAR_HIGHLIGHT);
+constexpr unsigned CP_MENU_BODY_HIGHLIGHT = COLOR_PAIR(CPI_MENU_BODY_HIGHLIGHT);
 constexpr unsigned CP_MENU_BODY_DISABLED = COLOR_PAIR(CPI_MENU_BODY_DISABLED);
 constexpr unsigned CP_MAIN_WIN = COLOR_PAIR(CPI_MAIN_WIN);
 
