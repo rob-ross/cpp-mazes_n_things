@@ -32,13 +32,9 @@ class MenuPopupManager;
 class MenuPopup;
 struct WidgetContext;
 
-bool process_menubar_click( const WidgetContext& context, MenuBarModel& mb, const MEVENT &event, MenuPopupManager& popup_manager);
 // todo should this be a member function of MenuPopupManager?
 MENU * create_menu(const std::vector<MenuItemModel> &item_data, Coordinate origin);
 WINDOW * create_menu_window(  std::vector<MenuItemModel> &item_data, Coordinate origin);
-void activate_menubar_menu_dropdown(
-        const WidgetContext &menubar_context, int menu_index, MenuBarModel &mb, MenuPopupManager &pm );
-void draw_menu_separators( MENU *menu ) ;
 
 
 // -----------------------------------------------------------------
@@ -61,7 +57,7 @@ struct MenuItemModel {
 
 
 // -----------------------------------------------------------------
-//   Menu Popup
+//   Menu
 // -----------------------------------------------------------------
 
 
@@ -75,45 +71,11 @@ struct MenuModel {
 
 struct MenuView {
     void draw( const WidgetContext& context, const MenuModel& model ) ;
-    void blink_selected_menu_item(const WidgetContext& context, const MenuModel& model) {
-        if (model.selected_item == -1 ) {
-            // no selection, so nothing to blink
-            return;
-        }
-        static constexpr int sleep_ms = 75;
-        short fore, back;
-        pair_content(CPI_MENU_BODY, &fore, &back);
-        short menu_body_fore_color_index = fore;
-        short menu_body_back_color_index = back;
-
-        pair_content(CPI_MENU_BODY_HIGHLIGHT, &fore, &back);
-        short menu_body_highlight_fore_color_index = fore;
-        short menu_body_highlight_back_color_index = back;
-
-        // If we change COLOR_PAIR(CPI_MENU_BAR_HIGHLIGHT), it should affect all cells using this CP.
-        init_pair(CPI_MENU_BODY_HIGHLIGHT, menu_body_fore_color_index, menu_body_back_color_index);
-        for (int i = 0; i < 3; ++i) {
-            draw(context, model);
-            update_panels();
-            doupdate();
-            napms(sleep_ms); // sleep for sleep_ms
-
-            init_pair(CPI_MENU_BODY_HIGHLIGHT, menu_body_highlight_fore_color_index, menu_body_highlight_back_color_index);
-            draw(context, model);
-            update_panels();
-            doupdate();
-            napms(sleep_ms); // sleep for sleep_ms
-            init_pair(CPI_MENU_BODY_HIGHLIGHT, menu_body_fore_color_index, menu_body_back_color_index);
-        }
-
-        // restore original highlight color
-        init_pair(CPI_MENU_BODY_HIGHLIGHT, menu_body_highlight_fore_color_index, menu_body_highlight_back_color_index);
-    }
 };
 
 struct MenuController {
 
-    void handle_key( const WidgetContext& context, MenuModel& model, MenuView& view,   int key);
+    bool handle_key( const WidgetContext& context, MenuModel& model, MenuView& view,   int key);
     bool handle_mouse_event( const WidgetContext& context, MenuModel& model,  MenuView& view, const MEVENT &event ) ;
 
 };
@@ -140,20 +102,10 @@ struct MenuBarView {
 
 
 struct MenuBarController {
-    explicit MenuBarController(MenuPopupManager& pm) : popup_manager{pm} {};
+    explicit MenuBarController(MenuPopupManager& pm) : popup_manager{pm} {}
 
-    static void handle_key( const WidgetContext& context, MenuBarModel& model,  MenuBarView& view, int key) { }
-
-    bool handle_mouse_event( const WidgetContext& context, MenuBarModel& model, MenuBarView& view, const MEVENT &event ) const {
-        bool handled = false;
-        // for now, we just handle clicks in the menubar.
-        if (context.bounds.contains( {.x = event.x, .y = event.y})) {
-            if (event.bstate & ( BUTTON1_PRESSED | BUTTON1_CLICKED)) {
-                handled =  process_menubar_click(context, model, event, popup_manager);
-            }
-        }
-        return handled;
-    }
+    bool handle_key(const WidgetContext &context, MenuBarModel &model, MenuBarView &view, int key) const;
+    bool handle_mouse_event( const WidgetContext& context, MenuBarModel& model, MenuBarView& view, const MEVENT &event ) const;
 
 private:
     MenuPopupManager& popup_manager;
@@ -170,7 +122,7 @@ using MenuBarWidget = Widget<MenuBarModel, MenuBarView, MenuBarController>;
 class MenuPopup : public MenuPopupWidget {
 public:
     MenuPopup(const MenuModel &model_, const MenuView &view_, const MenuController &controller_, WINDOW * menu_sub_win,   Coordinate origin)
-        : Widget(model_,view_, controller_ ), menu_sub_win_{menu_sub_win}, origin_{origin} {}
+        : Widget(model_,view_, controller_ ,WT_MENU), menu_sub_win_{menu_sub_win}, origin_{origin} {}
 
 
     ~MenuPopup() override {
@@ -184,9 +136,6 @@ public:
         // we need to wrap these pointers in shared/unique pointers.
         // WINDOW * win = window();
         // WINDOW * sub = subwindow();
-        // ITEM ** items = menu_items(menu_);
-        // free_menu(menu_);
-        // free(items);
         // delwin(sub);
         // delwin(win);
     }
@@ -194,19 +143,11 @@ public:
 
     void show( PANEL* target_panel, Coordinate pos = { .x = 0, .y = 0 }) {
         view.draw( { window_bounds(menu_sub_win_), menu_sub_win_}, model);
-        // create the panel for displaying the menu
-        // if ( !target_panel_ ) {
-        //     target_panel_ = new_panel(window());
-        // }
         // Bring the panel to the top and draw it
         show_panel(target_panel);
         top_panel(target_panel);
-        // Ensure separator rules overwrite default item text before display
-        // draw_menu_separators(menu_);
-
         update_panels();
         doupdate();
-
     }
     void hide();
     void handle_input(int key);
@@ -214,7 +155,6 @@ public:
     [[nodiscard]] Coordinate origin() const {
         return origin_;
     }
-
 
     [[nodiscard]] WINDOW * window() const {
         return wgetparent(menu_sub_win_) ? wgetparent(menu_sub_win_) : menu_sub_win_;

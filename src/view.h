@@ -17,9 +17,6 @@
 namespace mazes_n_things {
 
 
-enum class WidgetType {
-    NONE, MENUBAR, CHECKBOX, RB_GROUP, LABEL, INPUT_TEXT, PAD_VIEWPORT
-};
 
 
 

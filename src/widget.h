@@ -46,11 +46,29 @@ struct WidgetContext {
     // void * state{nullptr};
 };
 
+enum WidgetType {
+    WT_NONE = 0,
+    WT_MENUBAR = 1,
+    WT_MENU,
+    WT_CHECKBOX,
+    WT_RB_GROUP,
+    WT_LABEL,
+    WT_INPUT_TEXT,
+    WT_PAD_VIEWPORT,
+    WT_MAX,
+};
+
 struct IWidget {
     virtual ~IWidget() = default;
-    virtual void handle_key( const WidgetContext& context, int key) = 0;
+
     virtual void draw(const WidgetContext&) = 0;
+    virtual bool handle_key(const WidgetContext &context, int key) = 0;
     virtual bool handle_mouse_event( const WidgetContext& context, MEVENT event ) = 0;
+
+    [[nodiscard]] virtual WidgetType widget_type() const = 0;
+    [[nodiscard]] virtual bool is_resizeable_x() const = 0;
+    [[nodiscard]] virtual bool is_resizeable_y()  const = 0;
+    virtual void set_resizable(bool resize_x, bool resize_y) = 0;
 };
 
 struct WindowDeleter {
@@ -65,11 +83,18 @@ using WindowPtr = std::unique_ptr<WINDOW, WindowDeleter>;
 
 template<class Model, class View, class Controller>
 class Widget : public IWidget {
+
+
 public:
+    // public for now. Should these be access methods?
     Model model;
     View view;
     Controller controller;
-    // public for now. Should these be access methods?
+
+private:
+    WidgetType widget_type_{};
+    bool resizable_x{};
+    bool resizable_y{};
 
     struct ViewState {
         bool is_focused{}; // view property
@@ -79,16 +104,18 @@ public:
         bool is_animating{}; // view property
     };
 
+public:
     Widget() = default;
 
-    Widget( const Model &model_, const View &view_, const Controller &controller_)
+    Widget( const Model &model_, const View &view_, const Controller &controller_, const WidgetType type)
         : model(model_),
           view(view_),
-          controller(controller_) {
+          controller(controller_),
+          widget_type_(type)  {
     }
 
-    void handle_key(const WidgetContext& context, int key) override {
-        controller.handle_key( context, model, view, key );
+    bool handle_key(const WidgetContext &context, int key) override {
+        return controller.handle_key( context, model, view, key );
     }
 
     bool handle_mouse_event(const WidgetContext& context, MEVENT event) override {
@@ -98,6 +125,24 @@ public:
     void draw( const WidgetContext& context) override {
         view.draw(context, model);
     }
+
+    [[nodiscard]] WidgetType widget_type() const override {
+        return widget_type_;
+    }
+
+    [[nodiscard]] bool is_resizeable_x() const override{
+        return resizable_x;
+    }
+
+    [[nodiscard]] bool is_resizeable_y() const override{
+        return resizable_y;
+    }
+
+    void set_resizable(bool resize_x, bool resize_y) override {
+        resizable_x = resize_x;
+        resizable_y = resize_y;
+    }
+
 };
 
 
@@ -135,8 +180,10 @@ struct Region {
     [[nodiscard]] WidgetContext make_context() const {
         return { .bounds = bounds, .win = window.get() };
     }
+    
 };
 
+// a Layout is designed to take up the entire terminal screen.
 struct Layout {
     WindowPtr root_window;
     std::vector<Region> regions{};
@@ -144,17 +191,19 @@ struct Layout {
     bool is_active{};
 
 
-    void handle_key(int key) {
-        if (focused_region < regions.size() && regions[focused_region].widget)
-            regions[focused_region].widget->handle_key( regions[focused_region].make_context(), key);
-    }
-
     void draw() {
         for (auto& region : regions){
             if (region.widget) {
                 region.widget->draw( region.make_context() );
             }
         }
+    }
+
+    [[nodiscard]] bool handle_key(int key) {
+        if (focused_region < regions.size() && regions[focused_region].widget) {
+            return regions[focused_region].widget->handle_key( regions[focused_region].make_context(), key);
+        }
+        return false;
     }
 
     [[nodiscard]] bool handle_mouse_event(MEVENT event) const {
@@ -170,9 +219,19 @@ struct Layout {
                 break;
             }
         }
-
         return handled;
     }
+
+    // returns the Region containing the MenuBarWidget, or nullptr if no such Region exists
+    [[nodiscard]] const Region * menubar_region() const {
+        for (auto& region: regions ) {
+            if (region.widget->widget_type() == WT_MENUBAR ) {
+                return &region;
+            }
+        }
+        return nullptr;
+    }
+
 };
 
 

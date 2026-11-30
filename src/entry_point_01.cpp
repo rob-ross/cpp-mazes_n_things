@@ -220,7 +220,7 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
         gstate.popup_manager.add_popup( mbm.menus[i].id, { mbm.menus[i], mv, mc, menu_window,  menu_origin} );
     }
 
-    auto mb_widget = std::make_unique<MenuBarWidget>(mbm, mbv, mbc);
+    auto mb_widget = std::make_unique<MenuBarWidget>(mbm, mbv, mbc, WT_MENUBAR);
 
     auto layout = std::make_shared<Layout>();
     layout->root_window = std::move(root_win);
@@ -239,7 +239,26 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
     return layout;
 }
 
-void main_event_loop(Layout& layout) {
+void resize_layout( Layout& layout ) {
+    // layout resize is always going to depend on the specific widgets and arrangements
+    // for now we only have the menubar to resize.
+    int new_rows, new_cols;
+    getmaxyx(stdscr, new_rows, new_cols);
+    WINDOW* mb_win = layout.menubar_region() ? layout.menubar_region()->window.get() : nullptr;
+    wresize(mb_win, 1, new_cols);
+    layout.draw();
+    touchwin(mb_win);
+
+    /*
+       if (!widget->is_resizeable_x() && !widget->is_resizeable_y()) {
+            return; // not resizeable
+        }
+        int new_lines = widget->is_resizeable_x() ? new_layout_bounds.size.width : getmaxx(window.get());
+        int new_rows  = widget->is_resizeable_y() ? new_layout_bounds.size.height : getmaxx(window.get());
+    */
+}
+
+void main_event_loop( Layout& layout ) {
     WINDOW * root_win = layout.root_window.get();
     bool is_running = true;
     while ( is_running ) {
@@ -284,13 +303,19 @@ void main_event_loop(Layout& layout) {
                 }
 
                 case KEY_RESIZE: {
-
+                    resize_layout(layout);
                     break;
                 }
 
                 case KEY_ALT_F2: {
                     // activate the menubar
                     log_printlnf("MEL: KEY_ALT_F2 pressed");
+                    const Region * mb_region = layout.menubar_region();
+                    if (mb_region) {
+                        log_printlnf("Found mb_region");
+                        WINDOW * win = mb_region->window.get();
+                        mb_region->widget->handle_key( {.bounds = window_bounds(win), .win = win }, ch);
+                    }
                     break;
                 }
 
@@ -396,7 +421,7 @@ int main(int argc, const char * logfile_path) {
     // background now has "default" colors assigned
     // in Terminal, this includes support for transparency. If the default terminal colors include
     // transparency, those are honored. This doesn't work in Ghosttty though.
-    wbkgd(stdscr, COLOR_PAIR(0));
+    // wbkgd(stdscr, COLOR_PAIR(0));
 
     // create the Layout
     // this Layout will have:
