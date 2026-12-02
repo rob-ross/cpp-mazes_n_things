@@ -176,5 +176,10 @@ bool in_range(int value, ClosedRange range);
 int random_int(int min_inclusive, int max_inclusive);
 Bounds window_bounds( const WINDOW * win);
 
+// Consumes and discards any pending characters arriving in rapid succession after an ESC.
+// If out_buff is not nullptr, the discarded chars will be written to the buffer, which must
+// have sufficient size. 10 elements should be good enough?
+void drain_event_buffer(WINDOW *win, wint_t * out_buff);
+
 } //namespace mazes_n_things
 #endif //MAZES_N_THINGS_NCUTILS_H

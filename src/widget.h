@@ -50,6 +50,7 @@ enum WidgetType {
     WT_NONE = 0,
     WT_MENUBAR = 1,
     WT_MENU,
+    WT_NC_WINDOW, // generic ncurses WINDOW*
     WT_CHECKBOX,
     WT_RB_GROUP,
     WT_LABEL,
@@ -147,6 +148,32 @@ public:
 
 
 // -----------------------------------------------------------------
+//   NCurses Window Widget
+// -----------------------------------------------------------------
+
+struct RawWindowModel{};
+struct RawWindowView {
+    void draw( const WidgetContext& context, const RawWindowModel& model ) {
+        // touchwin(context.win);
+        // wnoutrefresh(context.win);
+        log_printlnf("RawWindowView::draw called");
+    }
+};
+struct RawWindowController {
+    bool handle_key(const WidgetContext &context, RawWindowModel& model, RawWindowView& view, int key) {
+        return false;
+    }
+    bool handle_mouse_event(
+            const WidgetContext& context,  RawWindowModel& model, RawWindowView& view, MEVENT event) {
+        return false;
+    }
+};
+
+
+using RawWindowWidget = Widget<RawWindowModel, RawWindowView, RawWindowController>;
+
+
+// -----------------------------------------------------------------
 //   Region
 // -----------------------------------------------------------------
 
@@ -157,16 +184,20 @@ struct Region {
     // Use region.layout.lock() when temporarily accessing the parent, and check whether the resulting shared_ptr is non-null.
     std::weak_ptr<Layout> layout;
     Bounds bounds{};
+    std::string tag;
 
     Region(
         WindowPtr win,
         std::unique_ptr<IWidget> w,
         std::weak_ptr<Layout> l,
-        const Bounds region_bounds )
+        const Bounds region_bounds,
+        std::string  tag)
           : window(std::move(win)),
             widget(std::move(w)),
             layout(std::move(l)),
-            bounds(region_bounds) { }
+            bounds(region_bounds),
+            tag{std::move(tag)}    { }
+
 
     Region(const Region&) = delete;
     Region& operator=(const Region&) = delete;
@@ -180,10 +211,11 @@ struct Region {
     [[nodiscard]] WidgetContext make_context() const {
         return { .bounds = bounds, .win = window.get() };
     }
-    
+
 };
 
 // a Layout is designed to take up the entire terminal screen.
+// it's useful to have special members for the MenuBar and MainWindow regions.
 struct Layout {
     WindowPtr root_window;
     std::vector<Region> regions{};
@@ -226,6 +258,15 @@ struct Layout {
     [[nodiscard]] const Region * menubar_region() const {
         for (auto& region: regions ) {
             if (region.widget->widget_type() == WT_MENUBAR ) {
+                return &region;
+            }
+        }
+        return nullptr;
+    }
+
+    [[nodiscard]] const Region * region_for_tag(std::string tag) const {
+        for (auto& region: regions) {
+            if (region.tag == tag ) {
                 return &region;
             }
         }

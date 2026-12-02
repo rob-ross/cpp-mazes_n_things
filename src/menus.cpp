@@ -47,6 +47,8 @@ rather than using symbols.
 #include <cwchar>
 #include <cassert>
 #include <string.h> // for strdup
+
+#include "action.h"
 #include "ncutils.h"
 #include "colors.h"
 #include "keys.h"
@@ -55,9 +57,9 @@ namespace mazes_n_things {
 
 constexpr char LINE_SEP_CHAR = '-';
 
-static bool process_menubar_click(
+MenuResult process_menubar_click(
     const WidgetContext& context, MenuBarModel& mb, const MEVENT &event, MenuPopupManager& pm );
-static void activate_menubar_menu_dropdown(
+MenuResult activate_menubar_menu_dropdown(
     const WidgetContext &menubar_context, int menu_index, MenuBarModel &mb, MenuPopupManager& pm );
 
 // -----------------------------------------------------------------
@@ -111,9 +113,9 @@ void MenuView::draw( const WidgetContext& context, const MenuModel& model) {
         // determine colors
         unsigned color_pair{};
         if ( model.items[i].is_separator || model.items[i].is_disabled ) {
-            color_pair = CP_MENU_BODY_DISABLED;
+            color_pair = COLOR_PAIR(CPI_MENU_BODY_DISABLED);
         } else if ( i == selected_index ) {
-            color_pair = CP_MENU_BODY_HIGHLIGHT;
+            color_pair = COLOR_PAIR(CPI_MENU_BODY_HIGHLIGHT);
         }
         if (color_pair) wattron(win, color_pair);
         wmove(win, i, 0);
@@ -178,6 +180,9 @@ bool MenuController::handle_key( const WidgetContext& context, MenuModel& model,
 
 bool MenuController::handle_mouse_event( const WidgetContext& context, MenuModel& model,  MenuView& view, const MEVENT &event ) {
     log_printlnf("MenuController::handle_mouse_event");
+    // todo the menu should handle up/down arrow, ESC, and enter. This controller is invoked when the
+    // popup is displayed as a context-sensitive popup menu and not when displayed from the MenuBar
+
     return false;
 }
 
@@ -205,15 +210,15 @@ void MenuBarView::draw( const WidgetContext& context, const MenuBarModel& model)
 }
 
 
-bool MenuBarController::handle_key(const WidgetContext &context, MenuBarModel &model, MenuBarView &view, int key) const {
-    bool handled{};
+bool MenuBarController::handle_key(const WidgetContext &context, MenuBarModel &model, MenuBarView &view, int key)  {
+    bool handled{false};
     switch (key) {
         case KEY_ALT_F2: {
             int menu_index = 0; // for now we just display the first menu when the menubar gets activated by the keyboard
             int menu_id = model.menus[0].id;
             if (popup_manager.contains_id(menu_id)) {
                 const MenuPopup & popup = popup_manager.popup_for_id(menu_id);
-                activate_menubar_menu_dropdown( context, menu_index, model, popup_manager);
+                pending_result_ = activate_menubar_menu_dropdown( context, menu_index, model, popup_manager);
             }
             handled = true;
             break;
@@ -222,16 +227,31 @@ bool MenuBarController::handle_key(const WidgetContext &context, MenuBarModel &m
     return handled;
 }
 
-bool MenuBarController::handle_mouse_event( const WidgetContext& context, MenuBarModel& model, MenuBarView& view, const MEVENT &event ) const {
-    bool handled = false;
+bool MenuBarController::handle_mouse_event( const WidgetContext& context, MenuBarModel& model, MenuBarView& view, const MEVENT &event ) {
+    bool handled{false};
     // for now, we just handle clicks in the menubar.
     if (context.bounds.contains( {.x = event.x, .y = event.y})) {
         if (event.bstate & ( BUTTON1_PRESSED | BUTTON1_CLICKED)) {
-            handled =  process_menubar_click(context, model, event, popup_manager);
+            pending_result_  =  process_menubar_click(context, model, event, popup_manager);
+            handled = true;
         }
     }
     return handled;
 }
+
+
+MenuResult MenuBarController::take_result() {
+    MenuResult result = pending_result_;
+    pending_result_ = std::nullopt;
+    return result;
+}
+
+
+
+
+// -----------------------------------------------------------------
+//   Helper Functions
+// -----------------------------------------------------------------
 
 
 WINDOW * create_menu_window( std::vector<MenuItemModel> &item_data, Coordinate origin) {
@@ -275,14 +295,14 @@ WINDOW * create_menu_window( std::vector<MenuItemModel> &item_data, Coordinate o
     keypad(main_win, true);  // Allow the menu window to capture arrow keys natively
     keypad(sub_win, true);
 
-    wbkgd(main_win, CP_MENU_BODY);
-    wbkgd(sub_win, CP_MENU_BODY);
+    wbkgd(main_win, COLOR_PAIR(CPI_MENU_BODY));
+    wbkgd(sub_win, COLOR_PAIR(CPI_MENU_BODY));
 
     // todo allow user to specify if boxes are draw around menu items as a setting.
 #if (0)
-    wattron(main_win, CP_MENU_BODY_DISABLED);
+    wattron(main_win, COLOR_PAIR(CPI_MENU_BODY_DISABLED));
     box(main_win, 0, 0);
-    wattroff(main_win, CP_MENU_BODY_DISABLED);
+    wattroff(main_win, COLOR_PAIR(CPI_MENU_BODY_DISABLED));
 #endif
 
 
@@ -321,13 +341,13 @@ static void highlight_menubar_title( const WidgetContext& context, MenuBarModel&
     WINDOW * win = context.win;
     MenuBarView::draw(context, mb); // first draw menubar with no highlighting
     if (index >=0 && index < menu_count) {
-        wattron(win, CP_MENU_BAR_HIGHLIGHT);
+        wattron(win, COLOR_PAIR(CPI_MENU_BAR_HIGHLIGHT));
         mvwprintw(
             win,
             0,
             mb.titles[index].range.start - 1,
             " %s ", mb.titles[index].text.c_str() );
-        wattroff( win, CP_MENU_BAR_HIGHLIGHT);
+        wattroff( win, COLOR_PAIR(CPI_MENU_BAR_HIGHLIGHT));
     }
     wnoutrefresh( win );
 }
@@ -399,9 +419,10 @@ struct dropdown_state {
 
 };
 
-static void activate_menubar_menu_dropdown( const WidgetContext &menubar_context,
+MenuResult activate_menubar_menu_dropdown( const WidgetContext &menubar_context,
             const int menu_index, MenuBarModel &mb, MenuPopupManager &pm) {
 
+    MenuResult selected_result = std::nullopt;
     highlight_menubar_title(menubar_context, mb, menu_index);
 
 
@@ -452,6 +473,12 @@ static void activate_menubar_menu_dropdown( const WidgetContext &menubar_context
                     log_printlnf("menu item #%d selected: %s",
                         curr_item_index, state.popup.model.items[curr_item_index].name.c_str() );
                     blink_selected_menu_item(menu_context, state.popup);
+                    selected_result = {
+                        .menu_id = state.popup.model.id,
+                        .item_index = curr_item_index,
+                        .action_id = state.popup.model.items[curr_item_index].action_id,
+                        .item_name = state.popup.model.items[curr_item_index].name
+                    };
                 }
                 in_menu = false;
             }
@@ -459,8 +486,9 @@ static void activate_menubar_menu_dropdown( const WidgetContext &menubar_context
 
             case KEY_ESC: {
                 in_menu = false;
-            }
                 break;
+            }
+
 
             case KEY_LEFT:
             case KEY_RIGHT: {
@@ -508,10 +536,18 @@ static void activate_menubar_menu_dropdown( const WidgetContext &menubar_context
                                     win_pos.y, state.popup.model.items[win_pos.y].name.c_str());
 
                                 if ( !state.popup.model.items[win_pos.y].is_disabled ) {
+                                    MenuItemModel mim =  state.popup.model.items[win_pos.y];
                                     Bounds win_bounds = window_bounds(state.popup.subwindow());
                                     WidgetContext menu_context{. bounds = win_bounds, .win = state.popup.subwindow()};
                                     state.popup.model.selected_item = win_pos.y;
                                     blink_selected_menu_item(menu_context, state.popup);
+                                    selected_result = {
+                                        .menu_id = state.popup.model.id,
+                                        .item_index = win_pos.y,
+                                        .action_id = mim.action_id,
+                                        .item_name = mim.name
+                                    };
+
                                     in_menu = false;
                                     break;
                                 }
@@ -551,10 +587,6 @@ static void activate_menubar_menu_dropdown( const WidgetContext &menubar_context
                 break;
             } //  case KEY_MOUSE
 
-
-            // todo - if mouse is moved in the menubar dismiss the current popup and display the next menu?
-            // I'm leaning towards no. Extra complications for not much benefit.
-
         } // switch(menu_ch) {
 
         // 5. CRITICAL: Redraw the panel z-stack to render the new highlight
@@ -569,6 +601,8 @@ static void activate_menubar_menu_dropdown( const WidgetContext &menubar_context
     doupdate();
 
     del_panel(target_panel);
+
+    return selected_result;
 }
 
 
@@ -576,8 +610,9 @@ static void activate_menubar_menu_dropdown( const WidgetContext &menubar_context
 // enters a read loop to process interaction with the menu bar and menus.
 // Returns when a menu is dismissed
 // and returns the selected item, if any.
-static bool process_menubar_click( const WidgetContext& context, MenuBarModel& mb, const MEVENT &event, MenuPopupManager& pm) {
+MenuResult  process_menubar_click( const WidgetContext& context, MenuBarModel& mb, const MEVENT &event, MenuPopupManager& pm) {
     log_printlnf("You clicked in the menu bar at r:%d c:%d", event.y, event.x);
+    MenuResult result{std::nullopt};
     bool handled = false;
     int menu_index = menu_index_for_pos({ .x = event.x, .y = event.y}, mb);
     MenuBarView::draw(context, mb); // first draw menubar with no highlighting
@@ -591,14 +626,13 @@ static bool process_menubar_click( const WidgetContext& context, MenuBarModel& m
 
         if (pm.contains_id(menu_id)) {
             const MenuPopup & popup = pm.popup_for_id(menu_id);
-            // highlight_menubar_title(context, mb, menu_index);
-            activate_menubar_menu_dropdown( context, menu_index, mb, pm);
+            result =  activate_menubar_menu_dropdown( context, menu_index, mb, pm);
         }
 
         handled = true;
     }
     // todo return the result of the menu click, an action object, lambda, etc.
-    return handled;
+    return result;
 }
 
 } // namespace mazes_n_things
