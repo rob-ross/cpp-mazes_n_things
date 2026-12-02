@@ -15,6 +15,7 @@
 #include "keys.h"
 #include "menus.h"
 #include "widget.h"
+#include "action.h"
 
 namespace mazes_n_things {
 struct TextRange;
@@ -36,8 +37,6 @@ constexpr int STATUS_REGION_HEIGHT = 3; // height is 2 but we need 1 row for bor
 
 
 void init_app_colors() {
-
-
     // menu colors r,g,b in range [0,1000]
     // note that the color id cannot be > 255 when calling init_color()
     init_color( COLOR_DARKER_GREY, 150, 150, 150 );
@@ -45,7 +44,6 @@ void init_app_colors() {
     init_color( COLOR_GREY, 500, 500, 500 );
     init_color( COLOR_LIGHT_GREY, 750, 750, 750 );
     init_color( COLOR_LIGHTER_GREY, 900, 900, 900 );
-
 
     // main window COLOR_PAIR
     init_pair(CPI_MAIN_WIN, COLOR_BLACK, COLOR_MAGENTA);
@@ -57,8 +55,6 @@ void init_app_colors() {
     init_pair(CPI_MENU_BODY, COLOR_WHITE, COLOR_DARKER_GREY);
     init_pair(CPI_MENU_BODY_HIGHLIGHT, COLOR_LIGHTER_GREY, COLOR_GREY);
     init_pair(CPI_MENU_BODY_DISABLED, COLOR_GREY , COLOR_DARKER_GREY);
-
-
 }
 
 
@@ -149,7 +145,7 @@ MenuBarModel create_menubar_model() {
     app_menu_item_data.emplace_back(  "-", "" );
     app_menu_item_data.emplace_back(  "Settings...", "⌘," );
     app_menu_item_data.emplace_back(   "-", "");
-    app_menu_item_data.emplace_back(  "Quit MenuApp", "⌃Q", CTRL('q') );
+    app_menu_item_data.emplace_back(  "Quit MenuApp", "⌃Q", CTRL('q') , ACTION_ID_QUIT);
     mbm.menus.emplace_back( menu_id++,mbm.titles[0].text, app_menu_item_data );
 
     std::vector<MenuItemModel> file_menu_item_data;
@@ -193,14 +189,8 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
     keypad(root_window, true);
     WindowPtr menubar_win{derwin(root_window, 1, cols, 0, 0)};
     keypad(menubar_win.get(), true);
-    wbkgd(menubar_win.get(), CP_MENU_BAR); // set background for the menubar window
-    WindowPtr status_win{derwin(root_window, STATUS_REGION_HEIGHT, cols,
-                               rows - STATUS_REGION_HEIGHT - 1, 0)};
+    wbkgd(menubar_win.get(), COLOR_PAIR(CPI_MENU_BAR)); // set background for the menubar window
 
-    int mainw_height = rows - MENUBAR_HEIGHT - STATUS_REGION_HEIGHT;
-    int mainw_y = MENUBAR_HEIGHT;
-
-    WindowPtr main_win{derwin(root_window, mainw_height, cols, mainw_y, 0)};
 
     MenuBarModel mbm = create_menubar_model();
     MenuBarView  mbv{ };
@@ -234,20 +224,59 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
         std::move(menubar_win),
         std::move(mb_widget),
         layout,
-        menubar_bounds
+        menubar_bounds,
+        "menubar"
     );
+
+    // add a center region
+    int centerw_height = rows - MENUBAR_HEIGHT - STATUS_REGION_HEIGHT;
+    int centerw_y = MENUBAR_HEIGHT;
+
+    WindowPtr center_win{derwin(root_window, centerw_height, cols, centerw_y, 0)};
+    wbkgd(center_win.get(),COLOR_PAIR(CPI_MAIN_WIN) + '.');
+    wattrset(center_win.get(), COLOR_PAIR(CPI_MAIN_WIN) );
+    mvwprintw(center_win.get(), 0,0, "This is some sample text.\nType any key to continue...");
+    RawWindowModel rwm{};
+    RawWindowView  rwv{};
+    RawWindowController rwc{};
+    auto center_widget = std::make_unique<RawWindowWidget>( rwm, rwv, rwc, WT_NC_WINDOW);
+    layout->regions.emplace_back(
+        std::move(center_win),
+        std::move(center_widget),
+        layout,
+        window_bounds(center_win.get()),
+        "main"
+    );
+
+    WindowPtr status_win{derwin(root_window, STATUS_REGION_HEIGHT, cols,
+                           rows - STATUS_REGION_HEIGHT - 1, 0)};
+
+
     return layout;
 }
 
 void resize_layout( Layout& layout ) {
     // layout resize is always going to depend on the specific widgets and arrangements
-    // for now we only have the menubar to resize.
+    // in every unique application
+    // for now we only have the menubar and main window to resize.
     int new_rows, new_cols;
     getmaxyx(stdscr, new_rows, new_cols);
+    wresize( layout.root_window.get(), new_rows, new_cols);
+    werase( layout.root_window.get() );
+
     WINDOW* mb_win = layout.menubar_region() ? layout.menubar_region()->window.get() : nullptr;
-    wresize(mb_win, 1, new_cols);
+    if (mb_win) {
+        wresize(mb_win, 1, new_cols);
+        // touchwin(mb_win);
+    }
+    const Region * main_region = layout.region_for_tag("main");
+    if (main_region) {
+        log_printlnf("found main_region, resizing");
+        wresize(main_region->window.get(), new_rows - MENUBAR_HEIGHT -  STATUS_REGION_HEIGHT - 1, new_cols);
+        werase(main_region->window.get());
+    }
+
     layout.draw();
-    touchwin(mb_win);
 
     /*
        if (!widget->is_resizeable_x() && !widget->is_resizeable_y()) {
@@ -333,6 +362,17 @@ void main_event_loop( Layout& layout ) {
         // may cause that Region to be focused.
 
         doupdate();
+
+        // process menu command
+        MenuResult result = dynamic_cast<MenuBarWidget *>(layout.menubar_region()->widget.get())->controller.take_result();
+        if (result.has_value()) {
+            const MenuSelection& ms = result.value();
+            // dispatch on the action?
+            if (ms.action_id == ACTION_ID_QUIT) {
+                ungetch(CTRL('q'));
+            }
+        }
+
     } // while ( is_running ) {
 }
 
@@ -435,17 +475,13 @@ int main(int argc, const char * logfile_path) {
     main_layout->draw();
     doupdate(); // copies contents of newscr to curscr and the Terminal screen
 
-
-
-
-
-    WINDOW* win = main_layout->root_window.get();
-
-    wmove( win, 10,0);
-    // wgetch(win);
-    wprintw(win, "✓ Hello from ncurses! logfile_path=%s\n", logfile_path);
-    waddwstr(win, L"This is a wide string ✓"); //U+274C
-    wrefresh(win);
+    // WINDOW* win = main_layout->root_window.get();
+    //
+    // wmove( win, 10,0);
+    // // wgetch(win);
+    // wprintw(win, "✓ Hello from ncurses! logfile_path=%s\n", logfile_path);
+    // waddwstr(win, L"This is a wide string ✓"); //U+274C
+    // wrefresh(win);
     // wgetch(win); // wait for input
 
     // start main event loop
@@ -455,6 +491,10 @@ int main(int argc, const char * logfile_path) {
     log_printlnf("main: define_key returns %d" , rc);
 
     main_event_loop(*main_layout);
+
+    // prevents extraneous ANSI sequences from appearing on terminal's prompt line
+    // after program exits.
+   drain_event_buffer(main_layout->root_window.get(), nullptr);
 
 
     // Normal exit: atexit(cleanup_terminal) automatically performs

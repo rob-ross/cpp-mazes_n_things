@@ -66,13 +66,13 @@ enum ColorPairIndex : short {
 // index constants for color methods. These don't define colors, they just reserve indexes.
 // colors get defined in init_app_colors()
 
-constexpr unsigned CP_MENU_BAR = COLOR_PAIR(CPI_MENU_BAR);
-constexpr unsigned CP_MENU_BAR_HIGHLIGHT = COLOR_PAIR(CPI_MENU_BAR_HIGHLIGHT);
-
-constexpr unsigned CP_MENU_BODY = COLOR_PAIR(CPI_MENU_BODY);
-constexpr unsigned CP_MENU_BODY_HIGHLIGHT = COLOR_PAIR(CPI_MENU_BODY_HIGHLIGHT);
-constexpr unsigned CP_MENU_BODY_DISABLED = COLOR_PAIR(CPI_MENU_BODY_DISABLED);
-constexpr unsigned CP_MAIN_WIN = COLOR_PAIR(CPI_MAIN_WIN);
+// constexpr unsigned CP_MENU_BAR = COLOR_PAIR(CPI_MENU_BAR);
+// constexpr unsigned CP_MENU_BAR_HIGHLIGHT = COLOR_PAIR(CPI_MENU_BAR_HIGHLIGHT);
+//
+// constexpr unsigned CP_MENU_BODY = COLOR_PAIR(CPI_MENU_BODY);
+// constexpr unsigned CP_MENU_BODY_HIGHLIGHT = COLOR_PAIR(CPI_MENU_BODY_HIGHLIGHT);
+// constexpr unsigned CP_MENU_BODY_DISABLED = COLOR_PAIR(CPI_MENU_BODY_DISABLED);
+// constexpr unsigned CP_MAIN_WIN = COLOR_PAIR(CPI_MAIN_WIN);
 
 struct ColorContent {
     int  color_id{};

@@ -16,6 +16,7 @@
 #include <vector>
 #include <string>
 #include <unordered_map>
+#include <optional>
 
 #include "colors.h"
 #include "ncutils.h"
@@ -46,8 +47,8 @@ WINDOW * create_menu_window(  std::vector<MenuItemModel> &item_data, Coordinate 
 struct MenuItemModel {
     std::string name;
     std::string desc;
-    int         action_id{};  // this will let us associate a menu item with an action
     int         shortcut{};
+    int         action_id{};  // this will let us associate a menu item with an action
     // are these pure model states or view states?
     bool        is_separator{}; // true when this is a separator line
     bool        is_disabled{};
@@ -100,18 +101,30 @@ struct MenuBarView {
     static void draw( const WidgetContext& context, const MenuBarModel& model) ;
 };
 
+struct MenuSelection {
+    int menu_id;
+    int item_index;
+    int action_id;
+    std::string item_name;
+};
+
+using MenuResult = std::optional<MenuSelection>;
 
 struct MenuBarController {
     explicit MenuBarController(MenuPopupManager& pm) : popup_manager{pm} {}
 
-    bool handle_key(const WidgetContext &context, MenuBarModel &model, MenuBarView &view, int key) const;
-    bool handle_mouse_event( const WidgetContext& context, MenuBarModel& model, MenuBarView& view, const MEVENT &event ) const;
+    bool handle_key(const WidgetContext &context, MenuBarModel &model, MenuBarView &view, int key);
+    bool handle_mouse_event( const WidgetContext& context, MenuBarModel& model, MenuBarView& view, const MEVENT &event ) ;
+    MenuResult take_result();
 
 private:
     MenuPopupManager& popup_manager;
+    MenuResult pending_result_;
 };
 
 using MenuBarWidget = Widget<MenuBarModel, MenuBarView, MenuBarController>;
+
+
 
 
 // -----------------------------------------------------------------
