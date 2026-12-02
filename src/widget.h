@@ -191,12 +191,12 @@ struct Region {
         std::unique_ptr<IWidget> w,
         std::weak_ptr<Layout> l,
         const Bounds region_bounds,
-        std::string  tag)
+        std::string  tag_)
           : window(std::move(win)),
             widget(std::move(w)),
             layout(std::move(l)),
             bounds(region_bounds),
-            tag{std::move(tag)}    { }
+            tag{std::move(tag_)}    { }
 
 
     Region(const Region&) = delete;
