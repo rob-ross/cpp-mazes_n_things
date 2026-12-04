@@ -20,7 +20,49 @@ KEY_CODE_YES:
     Pseudo-character tokens outside ASCII range.
     E.g., arrow keys, function keys, keypad keys, etc.
     You only get these events if you have called keypad(win, true).
+
+
+To see the sequences used for key combinations on various terminals:
+in the terminal type:
+ od -An -tx1
+then type the key combination you want to check, e.g., alt-F2.
+press enter/return
+The byte sequence is displayed. These are ASCII bytes.
+ctrl-D, perhaps more than once,  to send EOF
+
+How to convert od output:
+    Include every byte shown by od, in order:
+    Printable ASCII bytes become literal characters.
+    Control bytes become C/C++ escapes such as \033, \t, or \x1b.
+    Do not include spaces inserted by od.
+
+Example:
+    1b 5b 32 37 3b 33 3b 31 31 33 7e
+maps to:
+    "\033[27;3;113~"
+
+The conversion is:
+    1b → ESC → \033
+    5b → [
+    32 → 2
+    37 → 7
+    3b → ;
+    33 → 3
+    3b → ;
+    31 31 33 → 113
+    7e → ~
+
+Sequences are CSI, or CSU-u
+For example, xterm’s modifyOtherKeys may produce:
+ESC [ 27 ; modifier ; keycode ~
+2  Shift
+3  Alt
+5  Ctrl
+7  Ctrl+Alt
+
+
 */
+
 
 
 #ifndef MAZES_N_THINGS_KEYS_H
@@ -79,8 +121,13 @@ struct KEYBOARD_SHORTCUT {
 #define KEY_ESC 27 // 0x1B, octal 033
 #endif
 
-constexpr int KEY_ALT_F2 = KEY_F(7); // todo temp this is what Terminal uses for some reason
+#define KEY_TAB 9 // 0x09, octal 011
 
+constexpr char SEQ_ALT_F2[] = "\033[1;3Q";
+constexpr int  KEY_ALT_F2 = KEY_F(7); // todo temp this is what Terminal uses for some reason
+
+constexpr char SEQ_ALT_TAB[] = "\033\t";
+constexpr int  KEY_ALT_TAB = KEY_MAX + 1; // todo temp for now. This needs to be unique
 
 
 } // namespace mazes_n_things

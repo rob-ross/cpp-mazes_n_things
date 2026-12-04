@@ -38,11 +38,24 @@ struct TextRange;
 
 using Point = Coordinate;
 
+struct WindowDeleter {
+    void operator()(WINDOW* window) const noexcept {
+        if (window != nullptr) {
+            delwin(window);
+        }
+    }
+} ;
+
+inline WindowDeleter DEL_WIN;
+
+using WindowPtr = std::shared_ptr<WINDOW>;
+
+
 // TODO context needs to support more than just WINDOW. e.g., MENU, maybe PAD, FORM, PANEL?
 // maybe use variants for this?
 struct WidgetContext {
     Bounds bounds;
-    WINDOW* win{};
+    WindowPtr win{};
     // void * state{nullptr};
 };
 
@@ -72,15 +85,7 @@ struct IWidget {
     virtual void set_resizable(bool resize_x, bool resize_y) = 0;
 };
 
-struct WindowDeleter {
-    void operator()(WINDOW* window) const noexcept {
-        if (window != nullptr) {
-            delwin(window);
-        }
-    }
-};
 
-using WindowPtr = std::unique_ptr<WINDOW, WindowDeleter>;
 
 template<class Model, class View, class Controller>
 class Widget : public IWidget {
@@ -154,8 +159,10 @@ public:
 struct RawWindowModel{};
 struct RawWindowView {
     void draw( const WidgetContext& context, const RawWindowModel& model ) {
-        // touchwin(context.win);
-        // wnoutrefresh(context.win);
+        WINDOW* win = context.win.get();
+        werase(win);
+        wnoutrefresh(win);
+        // touchwin(wgetparent(context.win.get()));
         log_printlnf("RawWindowView::draw called");
     }
 };
@@ -173,43 +180,99 @@ struct RawWindowController {
 using RawWindowWidget = Widget<RawWindowModel, RawWindowView, RawWindowController>;
 
 
+
+struct BorderedWindow {
+    // note: we expect (in general) that `border` is a  top-level window and content is its sub-window
+    WindowPtr border{};
+    WindowPtr content{};   // typically subwindow of border
+
+    BorderedWindow( WindowPtr b, WindowPtr c) : border{std::move(b)}, content{std::move(c)}  {}
+};
+
 // -----------------------------------------------------------------
 //   Region
 // -----------------------------------------------------------------
 
 
-struct Region {
-    WindowPtr window;
-    std::unique_ptr<IWidget> widget;
+class Region {
+    BorderedWindow bwin_;
+    // WindowPtr window;
+    std::shared_ptr<IWidget> widget_;
     // Use region.layout.lock() when temporarily accessing the parent, and check whether the resulting shared_ptr is non-null.
     std::weak_ptr<Layout> layout;
-    Bounds bounds{};
-    std::string tag;
+    Bounds bounds_{};
+    const std::string tag_{};
+
+public:
 
     Region(
-        WindowPtr win,
-        std::unique_ptr<IWidget> w,
+        BorderedWindow bwin,
+        std::shared_ptr<IWidget> w, // shared_ptr
         std::weak_ptr<Layout> l,
-        const Bounds region_bounds,
+        Bounds region_bounds,
         std::string  tag_)
-          : window(std::move(win)),
-            widget(std::move(w)),
+          : bwin_{std::move( bwin )},
+            widget_{std::move(w)},
             layout(std::move(l)),
-            bounds(region_bounds),
-            tag{std::move(tag_)}    { }
+            bounds_(region_bounds),
+            tag_{std::move(tag_)}    { }
 
-
-    Region(const Region&) = delete;
-    Region& operator=(const Region&) = delete;
-    Region(Region&&) noexcept = default;
-    Region& operator=(Region&&) noexcept = default;
 
     [[nodiscard]] bool contains(Point p) const {
-        return bounds.contains(p);
+        return bounds_.contains(p);
     }
 
     [[nodiscard]] WidgetContext make_context() const {
-        return { .bounds = bounds, .win = window.get() };
+        return { .bounds = bounds_, .win = bwin_.content };
+    }
+
+    [[nodiscard]] BorderedWindow bordered_window() const {
+        return bwin_;
+    }
+
+    [[nodiscard]] WindowPtr border_win() const {
+        return bwin_.border;
+    }
+
+    [[nodiscard]] WindowPtr content_win() const {
+        return bwin_.content;
+    }
+
+    [[nodiscard]]  std::shared_ptr<IWidget> widget() const {
+        return widget_;
+    }
+
+    [[nodiscard]] std::string tag() const {
+        return tag_;
+    }
+
+    Bounds bounds() {
+        return bounds_;
+    }
+
+    void setBounds( Bounds b)   {
+        bounds_ = b;
+    }
+
+    void draw(bool is_focused) {
+        werase(bwin_.border.get());
+        if (is_focused) {
+            box(bwin_.border.get(), 0, 0);
+        }
+        widget_->draw( make_context() );
+        wnoutrefresh( bwin_.border.get());
+        wnoutrefresh( bwin_.content.get());
+        doupdate();
+    }
+
+    void draw_noupdate(bool is_focused) {
+        werase(bwin_.border.get());
+        if (is_focused) {
+            box(bwin_.border.get(), 0, 0);
+        }
+        widget_->draw( make_context() );
+        wnoutrefresh( bwin_.border.get());
+        wnoutrefresh( bwin_.content.get());
     }
 
 };
@@ -219,21 +282,27 @@ struct Region {
 struct Layout {
     WindowPtr root_window;
     std::vector<Region> regions{};
-    std::size_t focused_region{};
+    std::size_t focused_region{}; // index in `regions`
     bool is_active{};
 
 
-    void draw() {
-        for (auto& region : regions){
-            if (region.widget) {
-                region.widget->draw( region.make_context() );
-            }
+    void draw()  {
+        std::size_t index{};
+        werase( root_window.get() );
+        wnoutrefresh(root_window.get()); // this is important
+        for (auto& region : regions) {
+            region.draw_noupdate(index == focused_region);
+            index++;
         }
+
+        doupdate();
     }
 
+
+
     [[nodiscard]] bool handle_key(int key) {
-        if (focused_region < regions.size() && regions[focused_region].widget) {
-            return regions[focused_region].widget->handle_key( regions[focused_region].make_context(), key);
+        if (focused_region < regions.size() && regions[focused_region].widget()) {
+            return regions[focused_region].widget()->handle_key( regions[focused_region].make_context(), key);
         }
         return false;
     }
@@ -242,8 +311,8 @@ struct Layout {
         bool handled = false;
         for (auto& region: regions ) {
             if (region.contains( {.x = event.x, .y = event.y } )) {
-                if (region.widget) {
-                    handled =  region.widget->handle_mouse_event( region.make_context(), event );
+                if (region.widget()) {
+                    handled =  region.widget()->handle_mouse_event( region.make_context(), event );
                     if (handled) {
                         wnoutrefresh(root_window.get());
                     }
@@ -257,20 +326,40 @@ struct Layout {
     // returns the Region containing the MenuBarWidget, or nullptr if no such Region exists
     [[nodiscard]] const Region * menubar_region() const {
         for (auto& region: regions ) {
-            if (region.widget->widget_type() == WT_MENUBAR ) {
+            if (region.widget()->widget_type() == WT_MENUBAR ) {
                 return &region;
             }
         }
         return nullptr;
     }
 
-    [[nodiscard]] const Region * region_for_tag(std::string tag) const {
+    [[nodiscard]] Region * region_for_tag(const std::string& tag)  {
         for (auto& region: regions) {
-            if (region.tag == tag ) {
+            if (region.tag() == tag ) {
                 return &region;
             }
         }
         return nullptr;
+    }
+
+    // focus the next region in the region vector
+    void focus_next() {
+        size_t next_index = (focused_region + 1) % regions.size();
+        // draw currently focused region without focus highlight
+        regions[focused_region].draw_noupdate(false);
+        // draw newly focused region with focus highlight
+        regions[next_index].draw_noupdate(true);
+        focused_region = next_index;
+        doupdate();
+    }
+
+    // focus the previous region in the region vector
+    void focus_previous() {
+        size_t prev_index = (focused_region + regions.size() - 1) % regions.size();
+        regions[focused_region].draw_noupdate(false);
+        regions[prev_index].draw_noupdate(true);
+        focused_region = prev_index;
+        doupdate();
     }
 
 };

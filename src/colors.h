@@ -59,6 +59,7 @@ enum ColorPairIndex : short {
     CPI_MENU_BODY_HIGHLIGHT  ,
     CPI_MENU_BODY_DISABLED   ,
     CPI_MAIN_WIN             ,
+    CPI_REGION_BORDER,
     CPI_LAST,
 };
 

@@ -13,6 +13,7 @@
 #include <menu.h>
 #include <panel.h>
 
+#include <utility>
 #include <vector>
 #include <string>
 #include <unordered_map>
@@ -34,8 +35,7 @@ class MenuPopup;
 struct WidgetContext;
 
 // todo should this be a member function of MenuPopupManager?
-MENU * create_menu(const std::vector<MenuItemModel> &item_data, Coordinate origin);
-WINDOW * create_menu_window(  std::vector<MenuItemModel> &item_data, Coordinate origin);
+BorderedWindow create_menu_window(  std::vector<MenuItemModel> &item_data, Coordinate origin);
 
 
 // -----------------------------------------------------------------
@@ -134,8 +134,14 @@ using MenuBarWidget = Widget<MenuBarModel, MenuBarView, MenuBarController>;
 
 class MenuPopup : public MenuPopupWidget {
 public:
-    MenuPopup(const MenuModel &model_, const MenuView &view_, const MenuController &controller_, WINDOW * menu_sub_win,   Coordinate origin)
-        : Widget(model_,view_, controller_ ,WT_MENU), menu_sub_win_{menu_sub_win}, origin_{origin} {}
+    MenuPopup(
+        const MenuModel &model_,
+        const MenuView &view_,
+        const MenuController &controller_,
+        BorderedWindow bwin,
+        // WINDOW * menu_sub_win,
+        Coordinate origin )
+        : Widget(model_, view_, controller_ ,WT_MENU), bordered_window_{std::move(bwin)}, origin_{origin} {}
 
 
     ~MenuPopup() override {
@@ -155,7 +161,7 @@ public:
 
 
     void show( PANEL* target_panel, Coordinate pos = { .x = 0, .y = 0 }) {
-        view.draw( { window_bounds(menu_sub_win_), menu_sub_win_}, model);
+        view.draw( { window_bounds(content_win().get()), content_win()}, model);
         // Bring the panel to the top and draw it
         show_panel(target_panel);
         top_panel(target_panel);
@@ -169,16 +175,17 @@ public:
         return origin_;
     }
 
-    [[nodiscard]] WINDOW * window() const {
-        return wgetparent(menu_sub_win_) ? wgetparent(menu_sub_win_) : menu_sub_win_;
+    [[nodiscard]] WindowPtr border_win() const {
+        return bordered_window_.border;
     }
 
-    [[nodiscard]] WINDOW * subwindow() const {
-        return menu_sub_win_;
+    [[nodiscard]] WindowPtr content_win() const {
+        return bordered_window_.content;
     }
 
 private:
-    WINDOW*   menu_sub_win_;
+    BorderedWindow bordered_window_;
+    // WINDOW*   menu_sub_win_;
     Coordinate origin_;
 
 };
