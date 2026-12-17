@@ -78,6 +78,8 @@ struct MenuController {
 
     bool handle_key( const WidgetContext& context, MenuModel& model, MenuView& view,   int key);
     bool handle_mouse_event( const WidgetContext& context, MenuModel& model,  MenuView& view, const MEVENT &event ) ;
+    static void focusEnter(const WidgetContext &context, MenuModel &model, MenuView &view);
+    static void focusExit(const WidgetContext &context, MenuModel &model, MenuView &view);
 
 };
 
@@ -91,10 +93,21 @@ using MenuPopupWidget = Widget<MenuModel, MenuView, MenuController>;
 
 
 struct MenuBarModel {
-    std::vector<TextRange> titles{};
-    // todo this might need to be vector<MenuModel&>
-    std::vector<MenuModel>  menus{};
-    int             selected_menu{};
+    std::vector<TextRange>     titles{};
+    std::vector<MenuModel>     menus{};
+    std::optional<std::size_t> highlighted_menu_index{};
+
+    void selectNextTitle() {
+        size_t index = highlighted_menu_index.value_or( -1);
+        index = (index + 1 ) % titles.size();
+        highlighted_menu_index = index;
+    }
+
+    void selectPrevTitle() {
+        size_t index = highlighted_menu_index.value_or( 1);
+        index = (index + titles.size() -  1 ) % titles.size();
+        highlighted_menu_index = index;
+    }
 };
 
 struct MenuBarView {
@@ -115,11 +128,14 @@ struct MenuBarController {
 
     bool handle_key(const WidgetContext &context, MenuBarModel &model, MenuBarView &view, int key);
     bool handle_mouse_event( const WidgetContext& context, MenuBarModel& model, MenuBarView& view, const MEVENT &event ) ;
+    static void focusEnter(const WidgetContext &context, MenuBarModel &model, MenuBarView &view);
+    static void focusExit(const WidgetContext &context, MenuBarModel &model, MenuBarView &view);
     MenuResult take_result();
 
 private:
     MenuPopupManager& popup_manager;
     MenuResult pending_result_;
+    std::size_t last_focused_region_index{}; // so we can change focus back after selecting a menu item
 };
 
 using MenuBarWidget = Widget<MenuBarModel, MenuBarView, MenuBarController>;

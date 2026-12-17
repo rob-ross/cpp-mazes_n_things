@@ -34,8 +34,8 @@ struct GlobalState {
     MenuPopupManager popup_manager;
 };
 
-constexpr int MENUBAR_HEIGHT = 3; // 1 row tall + border. width is screen width.
-constexpr int MENUBAR_CONTENT_HEIGHT = 1;
+constexpr int MENUBAR_HEIGHT = 1; // no border
+// constexpr int MENUBAR_CONTENT_HEIGHT = 1;
 constexpr int STATUS_REGION_HEIGHT = 3; // height is 2 but we need 1 row for border
 
 
@@ -195,9 +195,14 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
     WINDOW * const root_win_ptr = root_window.get();
 
     keypad(root_win_ptr, true);
-    WindowPtr menubar_win_border{derwin(root_win_ptr, 3, cols, 0, 0), DEL_WIN};
+    // WindowPtr menubar_win_border{derwin(root_win_ptr, 3, cols, 0, 0), DEL_WIN};
+    // experimenting with no border for menubar
+    WindowPtr menubar_win_border{nullptr, DEL_WIN};
 
-    WindowPtr menubar_win_content{derwin(menubar_win_border.get(), 1, cols - 2, 1, 1), DEL_WIN };
+
+    // WindowPtr menubar_win_content{derwin(menubar_win_border.get(), 1, cols - 2, 1, 1), DEL_WIN };
+    WindowPtr menubar_win_content{derwin(root_win_ptr, 1, cols, 0, 0), DEL_WIN };
+
     WINDOW * menubar_win_content_ptr{menubar_win_content.get()};
 
     keypad(menubar_win_content_ptr, true);
@@ -236,15 +241,14 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
 
     set_panel_userptr(main_panel, "entry_point_01_layout_panel");
 
-    Bounds menubar_bounds = window_bounds(menubar_win_content_ptr);
     layout->regions.emplace_back(
          BorderedWindow{menubar_win_border, menubar_win_content },
         mb_widget,
         layout,
-        menubar_bounds,
         "menubar"
     );
     assert(layout->regions.front().content_win() != nullptr && "content_win() returns nullptr");
+    layout->regions.front().setFocusable(false);
 
     // add a center region
     int centerw_height = rows - MENUBAR_HEIGHT - STATUS_REGION_HEIGHT;
@@ -272,14 +276,15 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
         BorderedWindow{ center_win_border, center_win} ,
         center_widget,
         layout,
-        window_bounds(center_win_ptr),
         "main"
     );
+    layout->setFocusedRegion(1); // center window
 
     WindowPtr status_win{
         derwin(root_win_ptr, STATUS_REGION_HEIGHT, cols,  rows - STATUS_REGION_HEIGHT - 1, 0),
         DEL_WIN };
 
+    // layout->setFocusedRegion(0); // so menubar is focused when app starts.
 
     return layout;
 }
@@ -289,22 +294,10 @@ void resize_layout( Layout& layout ) {
     // in every unique application
     // for now we only have the menubar and main window to resize.
 
+    // todo temp made no-op
+    return;
 
     BorderedWindow bwin = layout.menubar_region()->bordered_window();
-    werase(curscr);
-    touchwin(curscr);
-    wrefresh(curscr);
-    werase(newscr);
-    touchwin(newscr);
-    wrefresh(newscr);
-    werase(layout.root_window.get());
-    touchwin(layout.root_window.get());
-    wrefresh(layout.root_window.get());
-    touchwin(stdscr);
-    refresh();
-    //
-    // werase(bwin.border.get());
-    // werase(bwin.content.get());
 
     int new_rows, new_cols;
     getmaxyx(stdscr, new_rows, new_cols);
@@ -313,40 +306,55 @@ void resize_layout( Layout& layout ) {
     int menubar_height;
 
     Region * menu_region = layout.region_for_tag("menubar");
-    if ( layout.regions[layout.focused_region].tag() == "menubar") {
+
+    WINDOW * border_win_ptr = bwin.border.get();
+    WINDOW * content_win_ptr = bwin.content.get();
+
+    // log_printlnf("menu border bounds : %s", window_bounds(border_win_ptr).toString().c_str());
+    // log_printlnf("menu content bounds : %s", window_bounds(content_win_ptr).toString().c_str());
+
+
+    /*if ( layout.focusedRegion().tag() == "menubar") {
         // 3 rows, border + content
         menubar_height = MENUBAR_HEIGHT;
-        mvwin( bwin.content.get(), 1, 1 );
-        wresize( bwin.content.get(), MENUBAR_CONTENT_HEIGHT, new_cols - 2);
-        wresize( bwin.border.get(), menubar_height, new_cols);
+        // order matters here
+        wresize_s( border_win_ptr, menubar_height, new_cols, "menubar border focused");
+        wresize_s( content_win_ptr, MENUBAR_CONTENT_HEIGHT, new_cols - 2, "menubar border focused");
+        mvwin_s( content_win_ptr, 1, 1 , "menubar content focused");
+        mvderwin_s( content_win_ptr, 1, 1);
     } else {
         // single row
         menubar_height = MENUBAR_CONTENT_HEIGHT;
-        mvwin(bwin.content.get(), 0, 0 );
-        wresize( bwin.content.get(), MENUBAR_CONTENT_HEIGHT, new_cols);
-        wresize( bwin.border.get(), menubar_height, new_cols); // border and content are now same size and at 0,0
+        mvderwin_s( content_win_ptr, 0, 0, "menubar content unfocused");
+        mvwin_s(content_win_ptr, 0, 0 , "menubar content unfocused");
+
+        wresize_s( border_win_ptr, menubar_height, new_cols, "menubar border unfocused"); // border and content are now same size and at 0,0
+        int y, x;
+        getparyx(content_win_ptr, y, x) ;
+        log_printlnf("getparyx returns y:%d, x:%d", y, x);
+        wresize_s( content_win_ptr, MENUBAR_CONTENT_HEIGHT, new_cols, "menubar content unfocused");
+        log_printlnf("wresize_s content bounds : %s", window_bounds(content_win_ptr).toString().c_str());
     }
 
-    touchwin(bwin.border.get());
-    touchwin(bwin.content.get());
+    log_printlnf("menu border bounds : %s", window_bounds(border_win_ptr).toString().c_str());
+    log_printlnf("menu content bounds : %s", window_bounds(content_win_ptr).toString().c_str());*/
 
-    menu_region->setBounds(window_bounds(bwin.border.get()) );
-
-    // if (bwin.content) {
-    //     wresize(bwin.content.get(), MENUBAR_CONTENT_HEIGHT, new_cols - 2);
-    // }
-    // if (bwin.border) {
-    //     wresize( bwin.border.get(), MENUBAR_HEIGHT, new_cols);
-    // }
 
     Region * main_region = layout.region_for_tag("main");
+    WINDOW * main_win_border_ptr = main_region->border_win().get();
+    WINDOW * main_win_content_ptr = main_region->content_win().get();
+
+    if (layout.focusedRegion().tag() == "main") {
+
+    }
+
+
     if (main_region) {
         log_printlnf("found main_region, resizing");
-        mvwin(main_region->border_win().get(), menubar_height, 0 );
-        mvwin(main_region->content_win().get(), menubar_height + 1, 1 );
-        wresize(main_region->border_win().get(), new_rows - menubar_height -  STATUS_REGION_HEIGHT, new_cols);
-        wresize(main_region->content_win().get(), new_rows - menubar_height -  STATUS_REGION_HEIGHT - 2, new_cols - 2);
-        main_region->setBounds(window_bounds(main_region->border_win().get() ) );
+        mvwin_s(main_win_border_ptr, menubar_height, 0 );
+        mvwin_s(main_win_content_ptr, menubar_height + 1, 1 );
+        wresize_s(main_win_border_ptr, new_rows - menubar_height -  STATUS_REGION_HEIGHT, new_cols);
+        wresize_s(main_win_content_ptr, new_rows - menubar_height -  STATUS_REGION_HEIGHT - 2, new_cols - 2);
     }
 
     layout.draw();
@@ -359,6 +367,59 @@ void resize_layout( Layout& layout ) {
         int new_rows  = widget->is_resizeable_y() ? new_layout_bounds.size.height : getmaxx(window.get());
     */
 }
+
+struct EventInfo {
+    enum Kind {
+        NONE, ASCII, KEYCODE, MOUSE,
+    };
+
+    Kind kind{NONE};
+    bool is_ctrl{};  // ctrl key or ctrl+ASCII combination, e.g., tab, ctrl-Q.
+
+    union  {
+        char   ascii{0};
+        int    key_code;
+        MEVENT m_event;
+    };
+
+    [[nodiscard]] const char * kind_name() const {
+        switch (kind) {
+            case ASCII:
+                return "ASCII";
+            case KEYCODE:
+                return "KEYCODE";
+            case MOUSE:
+                return "MOUSE";
+            case NONE:
+            default:
+                return "NONE";
+        }
+    }
+
+    [[nodiscard]] std::string repr() const {
+        std::string str;
+        switch (kind) {
+            case ASCII:
+                str = std::format(
+                    "EventInfo{{ .kind={}, .ascii={}, .is_ctrl={} }}", kind_name(), ascii, is_ctrl );
+                break;
+            case KEYCODE:
+                str = std::format(
+                    "EventInfo{{ .kind={}, .key_code={}, .is_ctrl={} }}", kind_name(), key_code, is_ctrl );
+                break;
+            case MOUSE:
+                str = std::format(
+                    "EventInfo{{ .kind={}, .x={}, .y={}, .bstate={} }}", kind_name(), m_event.x, m_event.y, m_event.bstate );
+                break;
+            case NONE:
+            default:
+                str = std::format(
+                    "EventInfo{{ .kind=NONE, .key_code={} }}", key_code );
+                break;
+        }
+        return str;
+    }
+};
 
 void main_event_loop( Layout& layout ) {
     WINDOW * root_win_ptr = layout.root_window.get();
@@ -376,21 +437,67 @@ void main_event_loop( Layout& layout ) {
             log_printlnf("MEL: ret=KEY_CODE_YES, keycode=0%o : 0x%X : dec %d ", ch, ch, ch );
         }
 
+        EventInfo event;
+        if (ret == OK) {
+            event.kind = EventInfo::ASCII;
+            event.ascii = (char)ch;
+            if (ch < 0x20) {
+                event.is_ctrl = true;
+            }
+        } else if (ret == KEY_CODE_YES) {
+            if (ch == KEY_MOUSE) {
+                MEVENT mevent;
+                if (getmouse(&mevent) == OK) {
+                    event.kind = EventInfo::MOUSE;
+                    event.m_event = mevent;
+                } else {
+                    log_printlnf("getmouse() failed");
+                    continue;
+                }
+            } else {
+                event.kind = EventInfo::KEYCODE;
+                event.key_code = ch;
+            }
+        }
+
         // -----------------------------------------------------------------
         //   Quit
         // -----------------------------------------------------------------
 
-        if ( ch < MAX_ASCII && ch == CTRL('q')) {
+        if ( event.kind == EventInfo::ASCII && event.ascii == CTRL('q')) {
             // todo this should start the quitting process, not quit immediately.
             // allows the user to save unfinished work,etc, and to cancel the quit request.
             break; // quit event loop
         }
 
-        if ( ch <= MAX_ASCII ) {
+        // give the currently focused Region a chance to process the event:
+        bool event_handled{false};
+        switch (event.kind) {
+            case EventInfo::ASCII:
+                event_handled = layout.handle_key(event.ascii);
+                break;
+            case EventInfo::KEYCODE:
+                event_handled = layout.handle_key(event.key_code);
+                break;
+            case EventInfo::MOUSE:
+                event_handled = layout.handle_mouse_event(event.m_event);
+                break;
+            case EventInfo::NONE:
+            default:
+                break;
+        }
+
+        if (event_handled) {
+            doupdate();
+            continue;
+        }
+
+
+        if ( event.kind == EventInfo::ASCII ) {
             // Handle ASCII characters and ctrl+ASCII combinations
-            if ( ch < 0x20 ) {
+            if ( event.ascii < 0x20 ) {
                 // ctrl key or ctrl+ASCII combination
-                switch (ch) {
+                switch (event.ascii) {
                     case KEY_TAB: {
                         // todo give the focused region a chance to consume the tab first.
                         layout.focus_next();
@@ -400,6 +507,17 @@ void main_event_loop( Layout& layout ) {
 
                         break;
                     }
+                    case KEY_ESC: {
+                        // activate the menubar
+                        log_printlnf("MEL: KEY_ESC pressed");
+                        const Region * mb_region = layout.menubar_region();
+                        if (mb_region) {
+                            log_printlnf("Found mb_region");
+                            WindowPtr win = mb_region->content_win();
+                            mb_region->widget()->handle_key( {.bounds = window_bounds(win.get()), .win = win }, ch);
+                        }
+                        break;
+                    }
                 }
             } else {
                 // regular ASCII character
@@ -407,17 +525,13 @@ void main_event_loop( Layout& layout ) {
 
 
             }
-        } else {
-            switch (ch) {
-                case KEY_MOUSE: {
-                    MEVENT event;
-                    if (getmouse(&event) == OK) {
-                        // determine if a mouse click is in a Region, and if so, forward that event
-                        bool handled = layout.handle_mouse_event(event);
-                    }
-                    break;
-                }
 
+        } else if (event.kind == EventInfo::MOUSE) {
+            // determine if a mouse click is in a Region, and if so, forward that event
+            bool handled = layout.handle_mouse_event(event.m_event);
+
+        } else if (event.kind == EventInfo::KEYCODE ) {
+            switch (event.key_code) {
                 case KEY_RESIZE: {
                     resize_layout(layout);
                     break;
@@ -437,7 +551,7 @@ void main_event_loop( Layout& layout ) {
 
                 case KEY_ALT_TAB: {
                     // focus next region
-
+                    layout.focus_next();
                     break;
                 }
 
@@ -456,6 +570,8 @@ void main_event_loop( Layout& layout ) {
                     break;
                 }
             }
+        } else {
+            log_printlnf("Unknown EventInfo: %s", event.repr().c_str());
         }
 
         // if the event is a keyboard event, forward it to the currently focused Region.
@@ -500,6 +616,7 @@ int main(int argc, const char * logfile_path) {
     // cbreak() is like raw(), but it lets the terminal capture control keys like ctrl-C, ctrl-Z, ctrl-X
     // since we need to use ctrl-C for copy, ctrl-X for cut, etc. in our app, we use raw() here
     raw();
+    // cbreak();
     // don't print the user's keypress. we want full control of what gets printed
     noecho();
     // convert special keys from an ANSI escape sequence to a single key-code. Simplifies key processing.
@@ -518,6 +635,8 @@ int main(int argc, const char * logfile_path) {
     // is imperceptible to a human, but still slow enough for the keyboard to send all the characters in the sequence.
     // note it cannot be set to 0, or no escape sequences can ever be processed as a single sequence.
     set_escdelay(25); // a good value is 25-50 ms.
+    // set_escdelay(150);
+
     // hide the visible cursor indicator, normally it's a vertical or horizontal line, or a block. It can blink. These
     // options are set in the Terminal's settings menu. we have no control over these via ncurses. But we can show
     // or hide it. We hide it because we control where on the screen the user can enter data, and when we want to
@@ -588,6 +707,9 @@ int main(int argc, const char * logfile_path) {
 
     rc = define_key(SEQ_ALT_TAB, KEY_ALT_TAB);
     log_printlnf("main: define_key KEY_ALT_TAB returns %d" , rc);
+
+    rc = define_key(SEQ_ESC_ESC, KEY_ESC_ESC);
+    log_printlnf("main: define_key KEY_ESC_ESC returns %d" , rc);
 
 
     main_event_loop(*main_layout);

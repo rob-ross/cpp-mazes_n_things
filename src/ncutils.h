@@ -9,6 +9,8 @@
 #ifndef MAZES_N_THINGS_NCUTILS_H
 #define MAZES_N_THINGS_NCUTILS_H
 
+#include <format>
+
 #include "ncurses_compat.h"
 #include <string>
 
@@ -79,11 +81,35 @@ struct Span {
 struct Coordinate {
     int x{};
     int y{};
+
+    [[nodiscard]] std::string repr() const {
+        return std::format(
+            "Coordinate{{ .x={}, .y={} }}", x, y
+        );
+    }
+
+    [[nodiscard]] std::string toString() const {
+        return std::format(
+            "x:{}, y:{}", x, y
+        );
+    }
 };
 
 struct Extent {
     int width{};
     int height{};
+
+    [[nodiscard]] std::string repr() const {
+        return std::format(
+            "Extent{{ .width={}, .height={} }}", width, height
+        );
+    }
+
+    [[nodiscard]] std::string toString() const {
+        return std::format(
+            "width:{}, height:{}", width, height
+        );
+    }
 };
 
 struct Bounds {
@@ -94,6 +120,20 @@ struct Bounds {
         return (
             pos.x >= position.x && pos.y >= position.y &&
             pos.x < ( position.x + size.width) && pos.y < (position.y + size.height)
+        );
+    }
+
+    [[nodiscard]] std::string repr() const {
+        return std::format(
+            "Bounds{{ {}, {} }}",
+            position.toString(),
+            size.toString()
+        );
+    }
+
+    [[nodiscard]] std::string toString() const {
+        return std::format(
+            "x:{}, y:{}, width:{}, height:{}", position.x, position.y, size.width, size.height
         );
     }
 };
@@ -175,6 +215,12 @@ bool in_range(int value, HalfOpenRange range);
 bool in_range(int value, ClosedRange range);
 int random_int(int min_inclusive, int max_inclusive);
 Bounds window_bounds( const WINDOW * win);
+
+// calls wresize but checks result and logs errors
+int wresize_s(WINDOW * win, int new_rows, int new_cols, const char * msg = "");
+// calls mvwin but checks result and logs errors
+int mvwin_s(WINDOW * win, int new_y, int new_x, const char * msg = "");
+int mvderwin_s(WINDOW * win, int new_y, int new_x, const char * msg = "");
 
 // Consumes and discards any pending characters arriving in rapid succession after an ESC.
 // If out_buff is not nullptr, the discarded chars will be written to the buffer, which must

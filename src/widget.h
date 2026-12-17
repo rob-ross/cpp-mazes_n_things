@@ -56,6 +56,7 @@ using WindowPtr = std::shared_ptr<WINDOW>;
 struct WidgetContext {
     Bounds bounds;
     WindowPtr win{};
+    bool is_focused{};
     // void * state{nullptr};
 };
 
@@ -83,6 +84,9 @@ struct IWidget {
     [[nodiscard]] virtual bool is_resizeable_x() const = 0;
     [[nodiscard]] virtual bool is_resizeable_y()  const = 0;
     virtual void set_resizable(bool resize_x, bool resize_y) = 0;
+
+    virtual void focusEnter(const WidgetContext& context) = 0;
+    virtual void focusExit(const WidgetContext& context) = 0;
 };
 
 
@@ -149,6 +153,13 @@ public:
         resizable_y = resize_y;
     }
 
+    void focusEnter(const WidgetContext& context) override {
+        controller.focusEnter(context, model, view);
+    }
+
+    void focusExit(const WidgetContext& context) override {
+        controller.focusExit(context, model, view);
+    }
 };
 
 
@@ -174,6 +185,8 @@ struct RawWindowController {
             const WidgetContext& context,  RawWindowModel& model, RawWindowView& view, MEVENT event) {
         return false;
     }
+    static void focusEnter(const WidgetContext &context, RawWindowModel &model, RawWindowView &view){};
+    static void focusExit(const WidgetContext &context, RawWindowModel &model, RawWindowView &view){};
 };
 
 
@@ -200,8 +213,9 @@ class Region {
     std::shared_ptr<IWidget> widget_;
     // Use region.layout.lock() when temporarily accessing the parent, and check whether the resulting shared_ptr is non-null.
     std::weak_ptr<Layout> layout;
-    Bounds bounds_{};
     const std::string tag_{};
+    bool is_focused_{};
+    bool is_focusable_{true};
 
 public:
 
@@ -209,21 +223,19 @@ public:
         BorderedWindow bwin,
         std::shared_ptr<IWidget> w, // shared_ptr
         std::weak_ptr<Layout> l,
-        Bounds region_bounds,
         std::string  tag_)
           : bwin_{std::move( bwin )},
             widget_{std::move(w)},
             layout(std::move(l)),
-            bounds_(region_bounds),
             tag_{std::move(tag_)}    { }
 
 
     [[nodiscard]] bool contains(Point p) const {
-        return bounds_.contains(p);
+        return bounds().contains(p);
     }
 
     [[nodiscard]] WidgetContext make_context() const {
-        return { .bounds = bounds_, .win = bwin_.content };
+        return { .bounds = bounds(), .win = bwin_.content, .is_focused = is_focused_ };
     }
 
     [[nodiscard]] BorderedWindow bordered_window() const {
@@ -246,12 +258,44 @@ public:
         return tag_;
     }
 
-    Bounds bounds() {
-        return bounds_;
+    // bounds of the border window, the parent to the content window
+    [[nodiscard]] Bounds bounds() const {
+        if (bwin_.border.get()) {
+            return window_bounds(bwin_.border.get());
+        }
+        return window_bounds(bwin_.content.get());
     }
 
+    [[nodiscard]] bool isFocused() const {
+        return is_focused_;
+    }
+
+
+    void setFocused(bool is_focused) {
+        is_focused_ = is_focused;
+        if (is_focused) {
+            widget_->focusEnter(make_context());
+        } else {
+            widget_->focusExit(make_context());
+        }
+    }
+
+
+    [[nodiscard]] bool isFocusable() const {
+        return is_focusable_;
+    }
+
+    void setFocusable(bool is_focusable) {
+        is_focusable_ = is_focusable;
+    }
+
+    // bounds pertain to the parent border window that holds
+    // the derived content window
+    // todo: should we also change the content window's border?
     void setBounds( Bounds b)   {
-        bounds_ = b;
+        WINDOW * border_win_ptr = bwin_.border.get();
+        mvwin_s( border_win_ptr, b.position.y, b.position.x , b.toString().c_str());
+        wresize_s( border_win_ptr, b.size.height, b.size.width, b.toString().c_str());
     }
 
     void draw(bool is_focused) {
@@ -265,11 +309,15 @@ public:
         doupdate();
     }
 
-    void draw_noupdate(bool is_focused) {
-        werase(bwin_.border.get());
-        if (is_focused) {
-            box(bwin_.border.get(), 0, 0);
+    void draw_noupdate() {
+        WINDOW * border_win = bwin_.border.get();
+        if (border_win) {
+            werase(bwin_.border.get());
+            if (isFocused()) {
+                box(bwin_.border.get(), 0, 0);
+            }
         }
+
         widget_->draw( make_context() );
         wnoutrefresh( bwin_.border.get());
         wnoutrefresh( bwin_.content.get());
@@ -282,7 +330,8 @@ public:
 struct Layout {
     WindowPtr root_window;
     std::vector<Region> regions{};
-    std::size_t focused_region{}; // index in `regions`
+    std::size_t focused_region_index{}; // index in `regions`
+    std::size_t last_focused_region_index{};
     bool is_active{};
 
 
@@ -291,7 +340,7 @@ struct Layout {
         werase( root_window.get() );
         wnoutrefresh(root_window.get()); // this is important
         for (auto& region : regions) {
-            region.draw_noupdate(index == focused_region);
+            region.draw_noupdate();
             index++;
         }
 
@@ -301,8 +350,8 @@ struct Layout {
 
 
     [[nodiscard]] bool handle_key(int key) {
-        if (focused_region < regions.size() && regions[focused_region].widget()) {
-            return regions[focused_region].widget()->handle_key( regions[focused_region].make_context(), key);
+        if (focused_region_index < regions.size() && regions[focused_region_index].widget()) {
+            return regions[focused_region_index].widget()->handle_key( regions[focused_region_index].make_context(), key);
         }
         return false;
     }
@@ -342,24 +391,87 @@ struct Layout {
         return nullptr;
     }
 
-    // focus the next region in the region vector
-    void focus_next() {
-        size_t next_index = (focused_region + 1) % regions.size();
+private:
+    void change_focused_region(const size_t new_index) {
+        if ( new_index == focused_region_index) {
+            // already the focused region, nothing to do
+            return;
+        }
+        last_focused_region_index = focused_region_index;
         // draw currently focused region without focus highlight
-        regions[focused_region].draw_noupdate(false);
+        regions[focused_region_index].setFocused(false);
+        regions[focused_region_index].draw_noupdate();
         // draw newly focused region with focus highlight
-        regions[next_index].draw_noupdate(true);
-        focused_region = next_index;
+        regions[new_index].setFocused(true);
+        regions[new_index].draw_noupdate();
+        focused_region_index = new_index;
         doupdate();
     }
 
-    // focus the previous region in the region vector
+public:
+    void focus_next() {
+        const size_t start_index = focused_region_index;
+        size_t next_index =  (focused_region_index + 1) % regions.size();
+        while (!regions[next_index].isFocusable() and next_index != start_index) {
+            next_index =  (next_index + 1) % regions.size();;
+        }
+        change_focused_region(next_index);
+    }
+    // focus the next region in the region vector
+    // void focus_next() {
+    //     last_focused_region_index = focused_region_index;
+    //     const size_t next_index = (focused_region_index + 1) % regions.size();
+    //     // draw currently focused region without focus highlight
+    //     regions[focused_region_index].setFocused(false);
+    //     regions[focused_region_index].draw_noupdate();
+    //     // draw newly focused region with focus highlight
+    //     regions[next_index].setFocused(true);
+    //     regions[next_index].draw_noupdate();
+    //     focused_region_index = next_index;
+    //     doupdate();
+    // }
+
     void focus_previous() {
-        size_t prev_index = (focused_region + regions.size() - 1) % regions.size();
-        regions[focused_region].draw_noupdate(false);
-        regions[prev_index].draw_noupdate(true);
-        focused_region = prev_index;
-        doupdate();
+        const size_t start_index = focused_region_index;
+        size_t prev_index = (focused_region_index + regions.size() - 1) % regions.size();
+        while (!regions[prev_index].isFocusable() and prev_index != start_index) {
+            prev_index = (prev_index + regions.size() - 1) % regions.size();
+        }
+        change_focused_region(prev_index);
+    }
+    // focus the previous region in the region vector
+    // void focus_previous() {
+    //     last_focused_region_index = focused_region_index;
+    //     const size_t prev_index = (focused_region_index + regions.size() - 1) % regions.size();
+    //     regions[focused_region_index].setFocused(false);
+    //     regions[focused_region_index].draw_noupdate();
+    //     regions[prev_index].setFocused(true);
+    //     regions[prev_index].draw_noupdate();
+    //     focused_region_index = prev_index;
+    //     doupdate();
+    // }
+
+    void setFocusedRegion(const int index) {
+        if ( !regions[index].isFocusable() ){
+            log_printlnf("setFocusedRegion(%d): region is not focusable", index);
+            return;
+        }
+        change_focused_region(index);
+        //qqqq
+        // last_focused_region_index = focused_region_index;
+        //
+        // regions[focused_region_index].setFocused(false);
+        // regions[focused_region_index].draw_noupdate();
+        //
+        // regions[index].setFocused(true);
+        // regions[index].draw_noupdate();
+        //
+        // focused_region_index = index;
+        // doupdate();
+    }
+
+    [[nodiscard]] const Region& focusedRegion() const {
+        return regions[focused_region_index];
     }
 
 };

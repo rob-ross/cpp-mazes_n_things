@@ -50,6 +50,7 @@ set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} ${SAN_FLAGS} \
     -Wno-unused-function \
     -Wno-unused-variable \
     -Wno-unused-but-set-variable \
+    -Wno-unused-private-field\
 ")
 
 

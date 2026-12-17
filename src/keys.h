@@ -129,6 +129,8 @@ constexpr int  KEY_ALT_F2 = KEY_F(7); // todo temp this is what Terminal uses fo
 constexpr char SEQ_ALT_TAB[] = "\033\t";
 constexpr int  KEY_ALT_TAB = KEY_MAX + 1; // todo temp for now. This needs to be unique
 
+constexpr char SEQ_ESC_ESC[] = "\033\033";
+constexpr int  KEY_ESC_ESC = KEY_MAX + 2; // todo temp for now. This needs to be unique
 
 } // namespace mazes_n_things
 #endif //MAZES_N_THINGS_KEYS_H

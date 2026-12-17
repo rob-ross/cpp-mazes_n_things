@@ -446,6 +446,35 @@ Bounds window_bounds( const WINDOW * win) {
     };
 }
 
+// calls wresize but checks result and logs errors
+int wresize_s(WINDOW * win, int new_rows, int new_cols, const char * msg) {
+    int result = wresize( win, new_rows, new_cols);
+    if (result == ERR) {
+        log_printlnf("errno? %d", errno);
+        log_printlnf("%s: wresize ERR: wresize( %p, %d, %d )", msg, (void*)win, new_rows, new_cols);
+    }
+    return result;
+}
+
+// calls mvwin but checks result and logs errors
+int mvwin_s(WINDOW * win, int new_y, int new_x, const char * msg) {
+    int result = mvwin( win, new_y, new_x );
+    if (result == ERR) {
+        log_printlnf("%s: mvwin ERR: mvwin( %p, %d, %d )", msg, (void*)win, new_y, new_x);
+    }
+    return result;
+}
+
+// calls mvderwin but checks result and logs errors
+int mvderwin_s(WINDOW * win, int new_y, int new_x, const char * msg) {
+    int result = mvderwin( win, new_y, new_x );
+    if (result == ERR) {
+        log_printlnf("%s: mvderwin ERR: mvderwin( %p, %d, %d )", msg, (void*)win, new_y, new_x);
+    }
+    return result;
+}
+
+
 
 // Consumes and discards any pending characters in the ncurses event buffer.
 // If out_buff is not nullptr, the discarded chars will be written to the argument buffer, which must

@@ -58,9 +58,9 @@ namespace mazes_n_things {
 constexpr char LINE_SEP_CHAR = '-';
 
 MenuResult process_menubar_click(
-    const WidgetContext& context, MenuBarModel& mb, const MEVENT &event, MenuPopupManager& pm );
+    const WidgetContext& context, MenuBarModel& model, const MEVENT &event, MenuPopupManager& pm );
 MenuResult activate_menubar_menu_dropdown(
-    const WidgetContext &menubar_context, int menu_index, MenuBarModel &mb, MenuPopupManager& pm );
+    const WidgetContext &menubar_context, int menu_index, MenuBarModel &model, MenuPopupManager& pm );
 
 // -----------------------------------------------------------------
 //   Menu
@@ -187,6 +187,14 @@ bool MenuController::handle_mouse_event( const WidgetContext& context, MenuModel
     return false;
 }
 
+void MenuController::focusEnter(const WidgetContext &context, MenuModel &model, MenuView &view) {
+}
+
+void MenuController::focusExit(const WidgetContext &context, MenuModel &model, MenuView &view) {
+}
+
+
+
 
 // -----------------------------------------------------------------
 //   Menubar
@@ -197,35 +205,48 @@ void MenuBarView::draw( const WidgetContext& context, const MenuBarModel& model)
     WindowPtr menubar = context.win;
     WINDOW * menubar_win_ptr = context.win.get();
     werase(menubar_win_ptr);
-    // werase(menubar_win_ptr);
+
     for (const auto& title : model.titles) {
         wmove(menubar_win_ptr, 0, title.range.start);
-        // use CP_MENU_BODY_HIGHLIGHT for the selected item, if any
-        // use CP_MENU_BODY_DISABLED for non-selectable items
         wprintw(menubar_win_ptr, "%s", title.text.c_str());
     }
-    // wnoutrefresh(menubar_win_ptr);
+    if (model.highlighted_menu_index.has_value()) {
+        const size_t index = model.highlighted_menu_index.value();
+        const size_t menu_count = model.titles.size();
+        WindowPtr win = context.win;
+        WINDOW * win_ptr = win.get();
+        if ( index < menu_count) {
+            wattron(win_ptr, COLOR_PAIR(CPI_MENU_BAR_HIGHLIGHT));
+            mvwprintw(
+                win_ptr,
+                0,
+                model.titles[index].range.start - 1,
+                " %s ", model.titles[index].text.c_str() );
+            wattroff( win_ptr, COLOR_PAIR(CPI_MENU_BAR_HIGHLIGHT));
+        }
+    }
 
-    // WINDOW* win_ptr = menubar_win_ptr;
-    // while (is_subwin(win_ptr)) {
-    //     win_ptr = wgetparent(win_ptr);
-    //     wnoutrefresh(win_ptr);
-    //     touchwin(win_ptr);
-    // }
+    wnoutrefresh(menubar_win_ptr);
 }
 
 
-bool MenuBarController::handle_key(const WidgetContext &context, MenuBarModel &model, MenuBarView &view, int key)  {
+bool MenuBarController::handle_key( const WidgetContext &context, MenuBarModel &model, MenuBarView &view, const int key)  {
     bool handled{false};
     switch (key) {
+        case KEY_ESC:
         case KEY_ALT_F2: {
             int menu_index = 0; // for now we just display the first menu when the menubar gets activated by the keyboard
+            model.highlighted_menu_index = 0;
             int menu_id = model.menus[0].id;
             if (popup_manager.contains_id(menu_id)) {
                 const MenuPopup & popup = popup_manager.popup_for_id(menu_id);
                 pending_result_ = activate_menubar_menu_dropdown( context, menu_index, model, popup_manager);
             }
+            // clear  selected title
+            model.highlighted_menu_index.reset();
+            MenuBarView::draw(context, model);
             handled = true;
+            log_printlnf("KEY_ALT_F2 handled in MenuBarController::handle_key");
             break;
         }
     }
@@ -242,6 +263,16 @@ bool MenuBarController::handle_mouse_event( const WidgetContext& context, MenuBa
         }
     }
     return handled;
+}
+
+void MenuBarController::focusEnter( const WidgetContext &context, MenuBarModel &model, MenuBarView &view ) {
+    // reset initially selected title to the first
+    model.highlighted_menu_index = 0;
+}
+
+void MenuBarController::focusExit( const WidgetContext &context, MenuBarModel &model, MenuBarView &view ) {
+    // clear  selected title
+    model.highlighted_menu_index.reset();
 }
 
 
@@ -345,23 +376,6 @@ static int menu_index_for_pos(Coordinate pos, MenuBarModel& mb, WINDOW * win) {
 }
 
 
-// draw the menu bar title with index `index` using the menu bar's CP_MENU_BAR_HIGHLIGHT color pair.
-static void highlight_menubar_title( const WidgetContext& context, MenuBarModel& mb, int index) {
-    const int menu_count = static_cast<int>(mb.titles.size());
-    WindowPtr win = context.win;
-    WINDOW * win_ptr = win.get();
-    MenuBarView::draw(context, mb); // first draw menubar with no highlighting
-    if (index >=0 && index < menu_count) {
-        wattron(win_ptr, COLOR_PAIR(CPI_MENU_BAR_HIGHLIGHT));
-        mvwprintw(
-            win_ptr,
-            0,
-            mb.titles[index].range.start - 1,
-            " %s ", mb.titles[index].text.c_str() );
-        wattroff( win_ptr, COLOR_PAIR(CPI_MENU_BAR_HIGHLIGHT));
-    }
-    wnoutrefresh( win_ptr );
-}
 
 
 static void blink_selected_menu_item(const WidgetContext& context, MenuPopupWidget& menu) {
@@ -403,9 +417,6 @@ static void blink_selected_menu_item(const WidgetContext& context, MenuPopupWidg
 struct dropdown_state {
     int menu_index;
     int menu_id;
-    // target_menu and menu_win are obtainable via a MenuPopup
-    // MENU * target_menu;
-    // WINDOW * menu_window;
     MenuPopup popup;
 
     static dropdown_state state_for_menu(int index, MenuBarModel &mb, MenuPopupManager &pm) {
@@ -431,13 +442,13 @@ struct dropdown_state {
 };
 
 MenuResult activate_menubar_menu_dropdown( const WidgetContext &menubar_context,
-            const int menu_index, MenuBarModel &mb, MenuPopupManager &pm) {
+            const int menu_index, MenuBarModel &model, MenuPopupManager &pm) {
 
     MenuResult selected_result = std::nullopt;
-    highlight_menubar_title(menubar_context, mb, menu_index);
+    MenuBarView::draw(menubar_context, model);
 
 
-    dropdown_state state = dropdown_state::state_for_menu(menu_index, mb, pm);
+    dropdown_state state = dropdown_state::state_for_menu(menu_index, model, pm);
 
     // create a panel for displaying the menu on top of existing Layouts
     PANEL *target_panel = new_panel( state.menu_window().get() );
@@ -445,7 +456,7 @@ MenuResult activate_menubar_menu_dropdown( const WidgetContext &menubar_context,
 
     int menu_ch;
     bool in_menu = true;
-    int menu_count = static_cast<int>(mb.menus.size());
+    int menu_count = static_cast<int>(model.menus.size());
 
 
 
@@ -509,11 +520,13 @@ MenuResult activate_menubar_menu_dropdown( const WidgetContext &menubar_context,
                 doupdate();
                 int step = menu_ch == KEY_LEFT ? -1 : 1;
                 int new_menu_index = ( state.menu_index + menu_count + step ) % menu_count;
-
-                state = dropdown_state::state_for_menu(new_menu_index, mb, pm);
+                model.highlighted_menu_index = new_menu_index;
+                state = dropdown_state::state_for_menu(new_menu_index, model, pm);
                 replace_panel( target_panel, state.menu_window().get() );
 
-                highlight_menubar_title(menubar_context, mb, state.menu_index );
+                // highlight_menubar_title(menubar_context, model, state.menu_index );
+                MenuBarView::draw(menubar_context, model);
+
                 state.popup.show(target_panel, menubar_context.bounds.position);
 
                 break;
@@ -566,7 +579,7 @@ MenuResult activate_menubar_menu_dropdown( const WidgetContext &menubar_context,
 
                         } else {
                             // click in menu bar.
-                            int clicked_menu_index = menu_index_for_pos(pos, mb, menubar_context.win.get());
+                            int clicked_menu_index = menu_index_for_pos(pos, model, menubar_context.win.get());
                             if ( clicked_menu_index == -1 ) {
                                 // in menu bar but not on any menu title
                                 log_printlnf("clicked_menu_index == -1");
@@ -583,8 +596,9 @@ MenuResult activate_menubar_menu_dropdown( const WidgetContext &menubar_context,
                                 update_panels();
                                 doupdate();
 
-                                state = dropdown_state::state_for_menu(clicked_menu_index, mb, pm);
-                                highlight_menubar_title(menubar_context, mb, clicked_menu_index);
+                                state = dropdown_state::state_for_menu(clicked_menu_index, model, pm);
+                                // highlight_menubar_title(menubar_context, model, clicked_menu_index);
+                                MenuBarView::draw(menubar_context, model);
 
                                 // replaces the panel's window with a new one
                                 replace_panel( target_panel, state.menu_window().get() );
@@ -607,7 +621,10 @@ MenuResult activate_menubar_menu_dropdown( const WidgetContext &menubar_context,
 
     // 6. Tear down the modal view and restore the background perfectly
     hide_panel(target_panel);
-    highlight_menubar_title(menubar_context, mb, -1); // remove any highlighted title
+    // highlight_menubar_title(menubar_context, model, -1); // remove any highlighted title
+    model.highlighted_menu_index.reset();
+    MenuBarView::draw(menubar_context, model);
+
     update_panels();
     doupdate();
 
@@ -621,23 +638,23 @@ MenuResult activate_menubar_menu_dropdown( const WidgetContext &menubar_context,
 // enters a read loop to process interaction with the menu bar and menus.
 // Returns when a menu is dismissed
 // and returns the selected item, if any.
-MenuResult  process_menubar_click( const WidgetContext& context, MenuBarModel& mb, const MEVENT &event, MenuPopupManager& pm) {
+MenuResult  process_menubar_click( const WidgetContext& context, MenuBarModel& model, const MEVENT &event, MenuPopupManager& pm) {
     log_printlnf("You clicked in the menu bar at r:%d c:%d", event.y, event.x);
     MenuResult result{std::nullopt};
     bool handled = false;
-    int menu_index = menu_index_for_pos({ .x = event.x, .y = event.y}, mb, context.win.get());
-    MenuBarView::draw(context, mb); // first draw menubar with no highlighting
+    int menu_index = menu_index_for_pos({ .x = event.x, .y = event.y}, model, context.win.get());
+    MenuBarView::draw(context, model); // first draw menubar with no highlighting
     wnoutrefresh( context.win.get() );
     if (menu_index != -1) {
         // click in a menu bar title
         log_printlnf("You clicked on the %s menu title at r:%d c:%d, menu_index=%d.",
-            mb.titles[menu_index].text.c_str(), event.y, event.x, menu_index);
-        const int menu_id =  mb.menus[menu_index].id;
+            model.titles[menu_index].text.c_str(), event.y, event.x, menu_index);
+        const int menu_id =  model.menus[menu_index].id;
         log_printlnf("menu_id=%d", menu_id);
 
         if (pm.contains_id(menu_id)) {
             const MenuPopup & popup = pm.popup_for_id(menu_id);
-            result =  activate_menubar_menu_dropdown( context, menu_index, mb, pm);
+            result =  activate_menubar_menu_dropdown( context, menu_index, model, pm);
         }
 
         handled = true;
