@@ -225,11 +225,11 @@ public:
         BorderedWindow bwin,
         std::shared_ptr<IWidget> w, // shared_ptr
         std::weak_ptr<Layout> l,
-        std::string  tag_)
+        std::string  tag )
           : bwin_{std::move( bwin )},
             widget_{std::move(w)},
             layout(std::move(l)),
-            tag_{std::move(tag_)}    { }
+            tag_{std::move(tag)}    { }
 
 
     [[nodiscard]] bool contains(Point p) const {
