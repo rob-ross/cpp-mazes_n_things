@@ -18,6 +18,7 @@
 #include "menus.h"
 #include "widget.h"
 #include "action.h"
+#include "text_input.h"
 
 namespace mazes_n_things {
 struct TextRange;
@@ -284,7 +285,24 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
         derwin(root_win_ptr, STATUS_REGION_HEIGHT, cols,  rows - STATUS_REGION_HEIGHT - 1, 0),
         DEL_WIN };
 
-    // layout->setFocusedRegion(0); // so menubar is focused when app starts.
+    // Text Input
+    const int text_input_width = 50;
+    const int text_input_row = rows - 3 ;
+    std::shared_ptr<TextLineInputWidget> text_line = create_text_widget(root_win_ptr, text_input_width);
+    WindowPtr win_border{derwin(root_win_ptr, 3, text_input_width, text_input_row, 0), DEL_WIN};
+    WindowPtr win_content{ derwin(win_border.get(), 1, text_input_width - 2, 1, 1), DEL_WIN };
+    keypad( win_border.get(), true);
+    keypad( win_content.get(), true);
+    // todo we need colors for this widget
+    wbkgd( win_border.get(), COLOR_PAIR(CPI_MENU_BAR));
+    wbkgd( win_content.get(), COLOR_PAIR(CPI_REGION_BORDER)); // set background for the menubar window
+    layout->regions.emplace_back(
+     BorderedWindow{win_border, win_content },
+    text_line,
+    layout,
+    "text1"
+);
+    assert(layout->regions.back().tag() == "text1" && "text1 tag returns nullptr");
 
     return layout;
 }
@@ -294,67 +312,27 @@ void resize_layout( Layout& layout ) {
     // in every unique application
     // for now we only have the menubar and main window to resize.
 
-    // todo temp made no-op
-    return;
-
-    BorderedWindow bwin = layout.menubar_region()->bordered_window();
-
     int new_rows, new_cols;
     getmaxyx(stdscr, new_rows, new_cols);
     wresize( layout.root_window.get(), new_rows, new_cols);
 
-    int menubar_height;
-
-    Region * menu_region = layout.region_for_tag("menubar");
-
-    WINDOW * border_win_ptr = bwin.border.get();
+    BorderedWindow bwin = layout.menubar_region()->bordered_window();
     WINDOW * content_win_ptr = bwin.content.get();
+    wresize_s( content_win_ptr, MENUBAR_HEIGHT, new_cols, "menubar border focused");
 
-    // log_printlnf("menu border bounds : %s", window_bounds(border_win_ptr).toString().c_str());
     // log_printlnf("menu content bounds : %s", window_bounds(content_win_ptr).toString().c_str());
-
-
-    /*if ( layout.focusedRegion().tag() == "menubar") {
-        // 3 rows, border + content
-        menubar_height = MENUBAR_HEIGHT;
-        // order matters here
-        wresize_s( border_win_ptr, menubar_height, new_cols, "menubar border focused");
-        wresize_s( content_win_ptr, MENUBAR_CONTENT_HEIGHT, new_cols - 2, "menubar border focused");
-        mvwin_s( content_win_ptr, 1, 1 , "menubar content focused");
-        mvderwin_s( content_win_ptr, 1, 1);
-    } else {
-        // single row
-        menubar_height = MENUBAR_CONTENT_HEIGHT;
-        mvderwin_s( content_win_ptr, 0, 0, "menubar content unfocused");
-        mvwin_s(content_win_ptr, 0, 0 , "menubar content unfocused");
-
-        wresize_s( border_win_ptr, menubar_height, new_cols, "menubar border unfocused"); // border and content are now same size and at 0,0
-        int y, x;
-        getparyx(content_win_ptr, y, x) ;
-        log_printlnf("getparyx returns y:%d, x:%d", y, x);
-        wresize_s( content_win_ptr, MENUBAR_CONTENT_HEIGHT, new_cols, "menubar content unfocused");
-        log_printlnf("wresize_s content bounds : %s", window_bounds(content_win_ptr).toString().c_str());
-    }
-
-    log_printlnf("menu border bounds : %s", window_bounds(border_win_ptr).toString().c_str());
-    log_printlnf("menu content bounds : %s", window_bounds(content_win_ptr).toString().c_str());*/
-
 
     Region * main_region = layout.region_for_tag("main");
     WINDOW * main_win_border_ptr = main_region->border_win().get();
     WINDOW * main_win_content_ptr = main_region->content_win().get();
 
-    if (layout.focusedRegion().tag() == "main") {
-
-    }
-
 
     if (main_region) {
         log_printlnf("found main_region, resizing");
-        mvwin_s(main_win_border_ptr, menubar_height, 0 );
-        mvwin_s(main_win_content_ptr, menubar_height + 1, 1 );
-        wresize_s(main_win_border_ptr, new_rows - menubar_height -  STATUS_REGION_HEIGHT, new_cols);
-        wresize_s(main_win_content_ptr, new_rows - menubar_height -  STATUS_REGION_HEIGHT - 2, new_cols - 2);
+        mvwin_s(main_win_border_ptr, MENUBAR_HEIGHT, 0 );
+        mvwin_s(main_win_content_ptr, MENUBAR_HEIGHT + 1, 1 );
+        wresize_s(main_win_border_ptr, new_rows - MENUBAR_HEIGHT -  STATUS_REGION_HEIGHT, new_cols);
+        wresize_s(main_win_content_ptr, new_rows - MENUBAR_HEIGHT -  STATUS_REGION_HEIGHT - 2, new_cols - 2);
     }
 
     layout.draw();
@@ -367,59 +345,6 @@ void resize_layout( Layout& layout ) {
         int new_rows  = widget->is_resizeable_y() ? new_layout_bounds.size.height : getmaxx(window.get());
     */
 }
-
-struct EventInfo {
-    enum Kind {
-        NONE, ASCII, KEYCODE, MOUSE,
-    };
-
-    Kind kind{NONE};
-    bool is_ctrl{};  // ctrl key or ctrl+ASCII combination, e.g., tab, ctrl-Q.
-
-    union  {
-        char   ascii{0};
-        int    key_code;
-        MEVENT m_event;
-    };
-
-    [[nodiscard]] const char * kind_name() const {
-        switch (kind) {
-            case ASCII:
-                return "ASCII";
-            case KEYCODE:
-                return "KEYCODE";
-            case MOUSE:
-                return "MOUSE";
-            case NONE:
-            default:
-                return "NONE";
-        }
-    }
-
-    [[nodiscard]] std::string repr() const {
-        std::string str;
-        switch (kind) {
-            case ASCII:
-                str = std::format(
-                    "EventInfo{{ .kind={}, .ascii={}, .is_ctrl={} }}", kind_name(), ascii, is_ctrl );
-                break;
-            case KEYCODE:
-                str = std::format(
-                    "EventInfo{{ .kind={}, .key_code={}, .is_ctrl={} }}", kind_name(), key_code, is_ctrl );
-                break;
-            case MOUSE:
-                str = std::format(
-                    "EventInfo{{ .kind={}, .x={}, .y={}, .bstate={} }}", kind_name(), m_event.x, m_event.y, m_event.bstate );
-                break;
-            case NONE:
-            default:
-                str = std::format(
-                    "EventInfo{{ .kind=NONE, .key_code={} }}", key_code );
-                break;
-        }
-        return str;
-    }
-};
 
 void main_event_loop( Layout& layout ) {
     WINDOW * root_win_ptr = layout.root_window.get();
@@ -437,34 +362,34 @@ void main_event_loop( Layout& layout ) {
             log_printlnf("MEL: ret=KEY_CODE_YES, keycode=0%o : 0x%X : dec %d ", ch, ch, ch );
         }
 
-        EventInfo event;
-        if (ret == OK) {
-            event.kind = EventInfo::ASCII;
-            event.ascii = (char)ch;
-            if (ch < 0x20) {
-                event.is_ctrl = true;
-            }
-        } else if (ret == KEY_CODE_YES) {
-            if (ch == KEY_MOUSE) {
-                MEVENT mevent;
-                if (getmouse(&mevent) == OK) {
-                    event.kind = EventInfo::MOUSE;
-                    event.m_event = mevent;
-                } else {
-                    log_printlnf("getmouse() failed");
-                    continue;
-                }
-            } else {
-                event.kind = EventInfo::KEYCODE;
-                event.key_code = ch;
-            }
-        }
+        EventInfo event{ret, ch};
+        // if (ret == OK) {
+        //     event.kind = EventInfo::CHARACTER;
+        //     event.character = ch;
+        //     if (ch < 0x20 or ch == KEY_DELETE) {
+        //         event.is_ctrl = true;
+        //     }
+        // } else if (ret == KEY_CODE_YES) {
+        //     if (ch == KEY_MOUSE) {
+        //         MEVENT mevent;
+        //         if (getmouse(&mevent) == OK) {
+        //             event.kind = EventInfo::MOUSE;
+        //             event.m_event = mevent;
+        //         } else {
+        //             log_printlnf("getmouse() failed");
+        //             continue;
+        //         }
+        //     } else {
+        //         event.kind = EventInfo::KEYCODE;
+        //         event.key_code = ch;
+        //     }
+        // }
 
         // -----------------------------------------------------------------
         //   Quit
         // -----------------------------------------------------------------
 
-        if ( event.kind == EventInfo::ASCII && event.ascii == CTRL('q')) {
+        if ( event.kind == EventInfo::CHARACTER && event.character == CTRL('q')) {
             // todo this should start the quitting process, not quit immediately.
             // allows the user to save unfinished work,etc, and to cancel the quit request.
             break; // quit event loop
@@ -473,11 +398,9 @@ void main_event_loop( Layout& layout ) {
         // give the currently focused Region a chance to process the event:
         bool event_handled{false};
         switch (event.kind) {
-            case EventInfo::ASCII:
-                event_handled = layout.handle_key(event.ascii);
-                break;
+            case EventInfo::CHARACTER:
             case EventInfo::KEYCODE:
-                event_handled = layout.handle_key(event.key_code);
+                event_handled = layout.handle_key(event);
                 break;
             case EventInfo::MOUSE:
                 event_handled = layout.handle_mouse_event(event.m_event);
@@ -493,18 +416,14 @@ void main_event_loop( Layout& layout ) {
         }
 
 
-        if ( event.kind == EventInfo::ASCII ) {
+        if ( event.kind == EventInfo::CHARACTER ) {
             // Handle ASCII characters and ctrl+ASCII combinations
-            if ( event.ascii < 0x20 ) {
+            if ( event.character < 0x20 ) {
                 // ctrl key or ctrl+ASCII combination
-                switch (event.ascii) {
+                switch (event.character) {
                     case KEY_TAB: {
                         // todo give the focused region a chance to consume the tab first.
                         layout.focus_next();
-
-                        // todo temp resize layout so we can make menubar smaller when not focused
-                        resize_layout(layout);
-
                         break;
                     }
                     case KEY_ESC: {
@@ -514,15 +433,13 @@ void main_event_loop( Layout& layout ) {
                         if (mb_region) {
                             log_printlnf("Found mb_region");
                             WindowPtr win = mb_region->content_win();
-                            mb_region->widget()->handle_key( {.bounds = window_bounds(win.get()), .win = win }, ch);
+                            mb_region->widget()->handle_key( {.bounds = window_bounds(win.get()), .win = win }, event);
                         }
                         break;
                     }
                 }
             } else {
                 // regular ASCII character
-
-
 
             }
 
@@ -544,7 +461,7 @@ void main_event_loop( Layout& layout ) {
                     if (mb_region) {
                         log_printlnf("Found mb_region");
                         WindowPtr win = mb_region->content_win();
-                        mb_region->widget()->handle_key( {.bounds = window_bounds(win.get()), .win = win }, ch);
+                        mb_region->widget()->handle_key( {.bounds = window_bounds(win.get()), .win = win }, event);
                     }
                     break;
                 }
@@ -561,6 +478,7 @@ void main_event_loop( Layout& layout ) {
                 }
 
                 case KEY_F(3): {
+                    // manual resize, mainly intended for debugging
                     resize_layout(layout);
                     break;
                 }
@@ -579,7 +497,7 @@ void main_event_loop( Layout& layout ) {
         // if the event is a mouse button event, we see if we can handle it first, or if we need to
         // forward it to a Region, not necessarily the focused region. A mouse click in a non-focused Region
         // may cause that Region to be focused.
-
+        // touchwin(layout.root_window.get());
         doupdate();
 
         // process menu command
@@ -699,18 +617,9 @@ int main(int argc, const char * logfile_path) {
     main_layout->draw();
     doupdate(); // copies contents of newscr to curscr and the Terminal screen
 
-    // start main event loop
 
-    // todo temp key define
-    int rc = define_key(SEQ_ALT_F2, KEY_ALT_F2);  // maps to F7 on my Mac Terminal
-    log_printlnf("main: define_key KEY_ALT_F2 returns %d" , rc);
-
-    rc = define_key(SEQ_ALT_TAB, KEY_ALT_TAB);
-    log_printlnf("main: define_key KEY_ALT_TAB returns %d" , rc);
-
-    rc = define_key(SEQ_ESC_ESC, KEY_ESC_ESC);
-    log_printlnf("main: define_key KEY_ESC_ESC returns %d" , rc);
-
+    define_known_keys();
+    // define custom keys here
 
     main_event_loop(*main_layout);
 
