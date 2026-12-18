@@ -76,7 +76,7 @@ struct MenuView {
 
 struct MenuController {
 
-    bool handle_key( const WidgetContext& context, MenuModel& model, MenuView& view,   int key);
+    static bool handle_key(const WidgetContext& context, MenuModel& model, MenuView& view, const EventInfo &key_event);
     bool handle_mouse_event( const WidgetContext& context, MenuModel& model,  MenuView& view, const MEVENT &event ) ;
     static void focusEnter(const WidgetContext &context, MenuModel &model, MenuView &view);
     static void focusExit(const WidgetContext &context, MenuModel &model, MenuView &view);
@@ -126,7 +126,7 @@ using MenuResult = std::optional<MenuSelection>;
 struct MenuBarController {
     explicit MenuBarController(MenuPopupManager& pm) : popup_manager{pm} {}
 
-    bool handle_key(const WidgetContext &context, MenuBarModel &model, MenuBarView &view, int key);
+    bool handle_key(const WidgetContext &context, MenuBarModel &model, MenuBarView &view, const EventInfo &key_event);
     bool handle_mouse_event( const WidgetContext& context, MenuBarModel& model, MenuBarView& view, const MEVENT &event ) ;
     static void focusEnter(const WidgetContext &context, MenuBarModel &model, MenuBarView &view);
     static void focusExit(const WidgetContext &context, MenuBarModel &model, MenuBarView &view);
