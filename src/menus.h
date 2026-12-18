@@ -71,7 +71,7 @@ struct MenuModel {
 
 
 struct MenuView {
-    void draw( const WidgetContext& context, const MenuModel& model ) ;
+    static void draw( const WidgetContext& context, const MenuModel& model ) ;
 };
 
 struct MenuController {

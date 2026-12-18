@@ -406,13 +406,13 @@ static void blink_selected_menu_item(const WidgetContext &context, MenuPopupWidg
     // If we change COLOR_PAIR(CPI_MENU_BAR_HIGHLIGHT), it should affect all cells using this CP.
     init_pair(CPI_MENU_BODY_HIGHLIGHT, menu_body_fore_color_index, menu_body_back_color_index);
     for (int i = 0; i < 3; ++i) {
-        menu.view.draw(context, model);
+        MenuView::draw(context, model);
         update_panels();
         doupdate();
         napms(sleep_ms); // sleep for sleep_ms
 
         init_pair(CPI_MENU_BODY_HIGHLIGHT, menu_body_highlight_fore_color_index, menu_body_highlight_back_color_index);
-        menu.view.draw(context, model);
+        MenuView::draw(context, model);
         update_panels();
         doupdate();
         napms(sleep_ms); // sleep for sleep_ms
@@ -617,12 +617,9 @@ MenuResult activate_menubar_menu_dropdown(
                         replace_panel(target_panel, state.menu_window().get());
 
                         state.popup.show(target_panel, menubar_context.bounds.position);
-                        // break;
                     }
                 }
             }
-
-            // break;
         } else if ( event.isCharacter() ) {
             // in the future we can use this to jump to the first menu item that starts with that character
         } else {

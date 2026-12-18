@@ -196,12 +196,9 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
     WINDOW * const root_win_ptr = root_window.get();
 
     keypad(root_win_ptr, true);
-    // WindowPtr menubar_win_border{derwin(root_win_ptr, 3, cols, 0, 0), DEL_WIN};
-    // experimenting with no border for menubar
+    // menubar has no border but the Region still needs a value for it.
     WindowPtr menubar_win_border{nullptr, DEL_WIN};
 
-
-    // WindowPtr menubar_win_content{derwin(menubar_win_border.get(), 1, cols - 2, 1, 1), DEL_WIN };
     WindowPtr menubar_win_content{derwin(root_win_ptr, 1, cols, 0, 0), DEL_WIN };
 
     WINDOW * menubar_win_content_ptr{menubar_win_content.get()};
@@ -211,7 +208,6 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
 
     wbkgd(menubar_win_content_ptr, COLOR_PAIR(CPI_MENU_BAR));
     wbkgd(menubar_win_border.get(), COLOR_PAIR(CPI_REGION_BORDER)); // set background for the menubar window
-
 
     MenuBarModel mbm = create_menubar_model();
     MenuBarView  mbv{ };
@@ -223,8 +219,6 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
     for (size_t i{}; i < mbm.menus.size(); i++ ) {
         // display origin of menubar popup menus is one col to the left of the menu title and one row down
         Coordinate menu_origin{ .x= mbm.titles[i].range.start - 1, .y = menu_bar_beg_y + 1 };
-        // MENU * menu = create_menu( mbm.menus[i].items, menu_origin );
-        // WINDOW * menu_window = create_menu_window(mbm.menus[i].items, menu_origin);
         BorderedWindow bwin = create_menu_window(mbm.menus[i].items, menu_origin);
         MenuView mv{};
         MenuController mc{};
@@ -238,6 +232,7 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
     auto layout = std::make_shared<Layout>();
     layout->root_window = root_window;
     // Wrap it! This registers it with the panel layout engine
+    // currently, we only use two panels in the app, the one here, and one we create for every popup display.
     PANEL *main_panel = new_panel( root_win_ptr );
 
     set_panel_userptr(main_panel, "entry_point_01_layout_panel");
@@ -258,14 +253,12 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
     WindowPtr center_win_border{derwin(root_win_ptr, centerw_height, cols, centerw_y, 0), DEL_WIN };
     WindowPtr center_win{derwin(center_win_border.get(), centerw_height - 2, cols - 2,  1, 1), DEL_WIN };
 
-
     WINDOW * center_win_ptr{center_win.get()};
 
     keypad(center_win_ptr, true);
     keypad(center_win_border.get(), true);
     wbkgd(center_win_ptr,COLOR_PAIR(CPI_MAIN_WIN) + '.');
     wbkgd(center_win_border.get(),COLOR_PAIR(CPI_REGION_BORDER)  );
-
 
     mvwprintw(center_win_ptr, 0,0, "This is some sample text.\nType any key to continue...");
     RawWindowModel rwm{};
@@ -363,27 +356,12 @@ void main_event_loop( Layout& layout ) {
         }
 
         EventInfo event{ret, ch};
-        // if (ret == OK) {
-        //     event.kind = EventInfo::CHARACTER;
-        //     event.character = ch;
-        //     if (ch < 0x20 or ch == KEY_DELETE) {
-        //         event.is_ctrl = true;
-        //     }
-        // } else if (ret == KEY_CODE_YES) {
-        //     if (ch == KEY_MOUSE) {
-        //         MEVENT mevent;
-        //         if (getmouse(&mevent) == OK) {
-        //             event.kind = EventInfo::MOUSE;
-        //             event.m_event = mevent;
-        //         } else {
-        //             log_printlnf("getmouse() failed");
-        //             continue;
-        //         }
-        //     } else {
-        //         event.kind = EventInfo::KEYCODE;
-        //         event.key_code = ch;
-        //     }
-        // }
+
+        // If the event is a keyboard event, forward it to the currently focused Region.
+        // if the Region can't handle it, we try to handle it here. Otherwise, the event is unhandled.
+        // If the event is a mouse button event, we see if we can handle it first, or if we need to
+        // forward it to a Region, not necessarily the focused region. A mouse click in a non-focused Region
+        // may cause that Region to become focused.
 
         // -----------------------------------------------------------------
         //   Quit
@@ -415,39 +393,35 @@ void main_event_loop( Layout& layout ) {
             continue;
         }
 
-
-        if ( event.kind == EventInfo::CHARACTER ) {
+        if ( event.isCtrlChar() ) {
             // Handle ASCII characters and ctrl+ASCII combinations
-            if ( event.character < 0x20 ) {
-                // ctrl key or ctrl+ASCII combination
-                switch (event.character) {
-                    case KEY_TAB: {
-                        // todo give the focused region a chance to consume the tab first.
-                        layout.focus_next();
-                        break;
-                    }
-                    case KEY_ESC: {
-                        // activate the menubar
-                        log_printlnf("MEL: KEY_ESC pressed");
-                        const Region * mb_region = layout.menubar_region();
-                        if (mb_region) {
-                            log_printlnf("Found mb_region");
-                            WindowPtr win = mb_region->content_win();
-                            mb_region->widget()->handle_key( {.bounds = window_bounds(win.get()), .win = win }, event);
-                        }
-                        break;
-                    }
+            switch (event.character) {
+                case KEY_TAB: {
+                    // todo give the focused region a chance to consume the tab first.
+                    layout.focus_next();
+                    break;
                 }
-            } else {
-                // regular ASCII character
-
+                case KEY_ESC: {
+                    // activate the menubar
+                    log_printlnf("MEL: KEY_ESC pressed");
+                    const Region * mb_region = layout.menubar_region();
+                    if (mb_region) {
+                        log_printlnf("Found mb_region");
+                        WindowPtr win = mb_region->content_win();
+                        mb_region->widget()->handle_key( {.bounds = window_bounds(win.get()), .win = win }, event);
+                    }
+                    break;
+                }
+                default:
+                    // don't care, ignore other ctrl characters here
+                    break;
             }
 
-        } else if (event.kind == EventInfo::MOUSE) {
+        } else if (event.isMouse()) {
             // determine if a mouse click is in a Region, and if so, forward that event
             bool handled = layout.handle_mouse_event(event.m_event);
 
-        } else if (event.kind == EventInfo::KEYCODE ) {
+        } else if (event.isKeyCode() ) {
             switch (event.key_code) {
                 case KEY_RESIZE: {
                     resize_layout(layout);
@@ -492,12 +466,8 @@ void main_event_loop( Layout& layout ) {
             log_printlnf("Unknown EventInfo: %s", event.repr().c_str());
         }
 
-        // if the event is a keyboard event, forward it to the currently focused Region.
-        // if the Region can't handle it, we try to handle it here. Otherwise, the event is unhandled.
-        // if the event is a mouse button event, we see if we can handle it first, or if we need to
-        // forward it to a Region, not necessarily the focused region. A mouse click in a non-focused Region
-        // may cause that Region to be focused.
-        // touchwin(layout.root_window.get());
+
+        // DON'T TOUCH ROOT WINDOW. It clobbers the previous drawing: bad: touchwin(layout.root_window.get());
         doupdate();
 
         // process menu command

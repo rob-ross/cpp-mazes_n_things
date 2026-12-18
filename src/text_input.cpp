@@ -46,7 +46,6 @@ void TextLineInputView::draw(const WidgetContext &context, const TextLineInputMo
     mvwprintw(win_ptr, 0, 0, "%.*ls", visible_width, &model.buffer[model.scroll_offset]);
 
     if (context.is_focused) {
-        // curs_set(1);
         //apply highlight to the selection, if any
         int sel_start = model.selection.start - model.scroll_offset;
         int sel_size = model.selection.end - model.selection.start;
@@ -228,21 +227,6 @@ bool TextLineInputController::handle_key(
                     update_selection(model, model.pos + 1);
                 }
 
-                // if (model.pos < model.size) {
-                //     if (model.selection.end == -1 ) {
-                //         // start of new selection
-                //         model.selection.start = model.pos;
-                //         model.selection.end = ++model.pos;
-                //     } else if (model.pos < model.selection.end ) {
-                //         //shrinking an existing selection
-                //         model.selection.start = ++model.pos;
-                //     } else {
-                //         // expanding an existing selection
-                //         model.selection.end = ++model.pos;
-                //     }
-                // }
-
-
                 log_printf("\nAfter KEY_SRIGHT. pos:%d, sel: [%d, %d)\n", model.pos, model.selection.start,
                            model.selection.end);
                 break;
@@ -278,13 +262,6 @@ bool TextLineInputController::handle_key(
                     break;
                 }
 
-                // int anchor = model.pos;
-                // if (model.selection.end != -1) {
-                //     anchor = model.pos == model.selection.start
-                //         ? model.selection.end
-                //         : model.selection.start;
-                // }
-
                 // Begin inspection strictly to the left of the cursor
                 int i = model.pos - 1;
                 // 1. Skip whitespace immediately to the left
@@ -299,14 +276,6 @@ bool TextLineInputController::handle_key(
                 i += 1;
 
                 update_selection(model, i);
-
-
-                // model.pos = i + 1;
-                // model.selection.start = anchor < model.pos ? anchor : model.pos;
-                // model.selection.end = anchor > model.pos ? anchor : model.pos;
-                // if (model.selection.start == model.selection.end) {
-                //     reset_selection_state(model);
-                // }
 
                 break;
             }
@@ -345,13 +314,6 @@ bool TextLineInputController::handle_key(
                     break;
                 }
 
-                // int anchor = model.pos;
-                // if (model.selection.end != -1) {
-                //     anchor = model.pos == model.selection.start
-                //         ? model.selection.end
-                //         : model.selection.start;
-                // }
-
                 // Begin inspection strictly to the right of the cursor
                 int i = model.pos + 1;
 
@@ -366,16 +328,7 @@ bool TextLineInputController::handle_key(
                 }
 
                 // 3. Position the cursor at the last character of the word
-                // model.pos = i;
-
-
                 update_selection(model, i);
-
-                // model.selection.start = anchor < model.pos ? anchor : model.pos;
-                // model.selection.end = anchor > model.pos ? anchor : model.pos;
-                // if (model.selection.start == model.selection.end) {
-                //     reset_selection_state(model);
-                // }
 
                 break;
             }
@@ -639,483 +592,6 @@ bool TextLineInputController::handle_key(
             log_printlnf("TextLineInputController::handle_key: unknown event: %s", key_event.repr().c_str());
             return false;
         }
-
-        /*switch () {
-                // jump to beginning of line
-            case KEY_CTRL_A:
-            case KEY_CTRL_ALT_LEFT:
-            case KEY_HOME: {
-                model.pos = 0;
-                reset_selection_state(model);
-                break;
-            }
-
-                // jump to end of line
-            case KEY_CTRL_E:
-            case KEY_END: {
-                model.pos =  model.size;
-                reset_selection_state(model);
-                break;
-            }
-
-                // back one char
-            case KEY_CTRL_B:
-            case KEY_LEFT: {
-                if ( model.pos > 0) model.pos--;
-                reset_selection_state(model);
-                break;
-            }
-
-                // Shift-Left arrow : add the previous character to current selection
-            case KEY_SLEFT: {
-                log_printf("\nGot KEY_SLEFT. pos:%d, sel: [%d, %d)\n", model.pos, model.selection.start, model.selection.end);
-
-                if (model.pos > 0) {
-                    update_selection(model, model.pos - 1);
-                }
-
-                // if ( model.pos > 0 ) {
-                //     if (model.selection.end == -1 ) {
-                //         // start of new selection
-                //         model.selection.end = model.pos;
-                //         model.selection.start = --model.pos;
-                //     }  else if (model.pos > model.selection.start) {
-                //         //shrinking an existing selection
-                //         model.selection.end = --model.pos;
-                //     }else {
-                //         // expanding an existing selection
-                //         model.selection.start = --model.pos;
-                //     }
-                // }
-
-                log_printf("\nAfter KEY_SLEFT. pos:%d, sel: [%d, %d)\n", model.pos, model.selection.start, model.selection.end);
-
-                break;
-            }
-
-                // forward one character
-            case KEY_CTRL_F:
-            case KEY_RIGHT: {
-                if ( model.pos < model.size ) model.pos++;
-                reset_selection_state(model);
-                break;
-            }
-
-                // Shift-Right arrow: add next character to current selection
-            case KEY_SRIGHT: {
-                log_printf("\nGot KEY_SRIGHT. pos:%d, sel: [%d, %d)\n", model.pos, model.selection.start, model.selection.end);
-
-                if (model.pos < model.size ) {
-                    update_selection(model, model.pos + 1);
-                }
-
-                // if (model.pos < model.size) {
-                //     if (model.selection.end == -1 ) {
-                //         // start of new selection
-                //         model.selection.start = model.pos;
-                //         model.selection.end = ++model.pos;
-                //     } else if (model.pos < model.selection.end ) {
-                //         //shrinking an existing selection
-                //         model.selection.start = ++model.pos;
-                //     } else {
-                //         // expanding an existing selection
-                //         model.selection.end = ++model.pos;
-                //     }
-                // }
-
-
-                log_printf("\nAfter KEY_SRIGHT. pos:%d, sel: [%d, %d)\n", model.pos, model.selection.start, model.selection.end);
-                break;
-            }
-
-                // back one word
-            case KEY_ALT_B: {
-                reset_selection_state(model);
-                if ( model.pos == 0) {
-                    break; // Already at the start; no model. transition needed
-                }
-
-                // Begin inspection strictly to the left of the cursor
-                int i = model.pos - 1;
-                // 1. Skip whitespace immediately to the left
-                while (i >= 0 && iswspace(model.buffer[i])) {
-                    i--;
-                }
-
-                // 2. Consume word characters to find the word boundary
-                while (i >= 0 && !iswspace(model.buffer[i])) {
-                    i--;
-                }
-
-                // 3. Position the cursor at the first character of the word
-                model.pos = i + 1;
-                break;
-            }
-
-                // add the previous word to current selection
-            case KEY_SHIFT_ALT_B: {
-                if (model.pos == 0) {
-                    break;
-                }
-
-                // int anchor = model.pos;
-                // if (model.selection.end != -1) {
-                //     anchor = model.pos == model.selection.start
-                //         ? model.selection.end
-                //         : model.selection.start;
-                // }
-
-                // Begin inspection strictly to the left of the cursor
-                int i = model.pos - 1;
-                // 1. Skip whitespace immediately to the left
-                while (i >= 0 && iswspace(model.buffer[i])) {
-                    i--;
-                }
-
-                // 2. Consume word characters to find the word boundary
-                while (i >= 0 && !iswspace(model.buffer[i])) {
-                    i--;
-                }
-                i += 1;
-
-                update_selection(model, i);
-
-
-                // model.pos = i + 1;
-                // model.selection.start = anchor < model.pos ? anchor : model.pos;
-                // model.selection.end = anchor > model.pos ? anchor : model.pos;
-                // if (model.selection.start == model.selection.end) {
-                //     reset_selection_state(model);
-                // }
-
-                break;
-            }
-
-
-                // forward one word
-            case KEY_ALT_F: {
-                reset_selection_state(model);
-                // option-right arrow seems to already be mapped to option-F
-
-                if (model.size == 0 || model.pos == model.size ) {
-                    break; // no text or already at end of line
-                }
-
-                // Begin inspection strictly to the right of the cursor
-                int i = model.pos + 1;
-
-                // 1. Skip whitespace immediately to the right
-                while ( i < model.size && iswspace(model.buffer[i])) {
-                    i++;
-                }
-
-                // 2. Consume word characters to find the word boundary
-                while ( i < model.size && !iswspace(model.buffer[i])) {
-                    i++;
-                }
-
-                // 3. Position the cursor at the last character of the word
-                model.pos = i;
-                break;
-
-            }
-
-                // add the next word to current selection
-            case KEY_SHIFT_ALT_F: {
-                if (model.pos == model.size) {
-                    break;
-                }
-
-                // int anchor = model.pos;
-                // if (model.selection.end != -1) {
-                //     anchor = model.pos == model.selection.start
-                //         ? model.selection.end
-                //         : model.selection.start;
-                // }
-
-                // Begin inspection strictly to the right of the cursor
-                int i = model.pos + 1;
-
-                // 1. Skip whitespace immediately to the right
-                while ( i < model.size && iswspace(model.buffer[i])) {
-                    i++;
-                }
-
-                // 2. Consume word characters to find the word boundary
-                while ( i < model.size && !iswspace(model.buffer[i])) {
-                    i++;
-                }
-
-                // 3. Position the cursor at the last character of the word
-                // model.pos = i;
-
-
-                update_selection(model, i);
-
-                // model.selection.start = anchor < model.pos ? anchor : model.pos;
-                // model.selection.end = anchor > model.pos ? anchor : model.pos;
-                // if (model.selection.start == model.selection.end) {
-                //     reset_selection_state(model);
-                // }
-
-                break;
-            }
-
-
-                // delete a char
-            case KEY_BACKSPACE:
-            case KEY_DC:
-            case 127:
-            case '\b': {
-                // todo delete doesn't normally add the text to the copy/kill buffer. But, to support "undo"
-                //  we would need to add the deleted text to an undo buffer. And add some intelligence that
-                //  multiple single deletes at the same cursor location in a certain window of time should be merged, etc.
-
-                if (model.selection.start != -1){
-                    delete_selection(model);
-                    model.pos = model.selection.start;
-                }
-                else if (model.pos > 0) {
-                    wmemmove(
-                         &model.buffer[model.pos - 1],
-                         &model.buffer[model.pos],
-                         model.size - model.pos + 1
-                    );
-                    model.pos--;
-                    model.size--;
-                }
-                reset_selection_state(model);
-                break;
-            }
-                // Cut to End of Line (Ctrl-K / Kill)
-            case KEY_CTRL_K: {
-                int cut_len = model.size - model.pos;
-                if (cut_len > 0) {
-                    // Save to internal kill buffer
-                    wmemcpy(model.kill_ring, &model.buffer[model.pos], cut_len);
-                    model.kill_ring[cut_len] = L'\0';
-                    model.kill_size = cut_len;
-
-                    // Synchronize with OS clipboard
-                    copy_to_system_clipboard(model.kill_ring, cut_len);
-
-                    // Truncate buffer
-                    model.buffer[model.pos] = L'\0';
-                    model.size = model.pos;
-                }
-                reset_selection_state(model);
-                break;
-            }
-
-                // Cut to Start of Line (Ctrl-U)
-            case KEY_CTRL_U: {
-                int cut_len = model.pos;
-                if (cut_len > 0) {
-                    wmemcpy(model.kill_ring, model.buffer, cut_len);
-                    model.kill_ring[cut_len] = L'\0';
-                    model.kill_size = cut_len;
-
-                    copy_to_system_clipboard(model.kill_ring, cut_len);
-
-                    wmemmove(model.buffer,
-                             &model.buffer[model.pos],
-                             model.size - model.pos + 1);
-
-                    model.size -= cut_len;
-                    model.pos = 0;
-                }
-                reset_selection_state(model);
-                break;
-            }
-
-
-
-                // Cut Previous Word (Ctrl-W)
-            case KEY_CTRL_W: {
-                if (model.pos == 0) break;
-
-                int i = model.pos - 1;
-                while (i >= 0 && iswspace(model.buffer[i])) i--;
-                while (i >= 0 && !iswspace(model.buffer[i])) i--;
-                int word_start = i + 1;
-                int cut_len = model.pos - word_start;
-
-                if (cut_len > 0) {
-                    wmemcpy(model.kill_ring, &model.buffer[word_start], cut_len);
-                    model.kill_ring[cut_len] = L'\0';
-                    model.kill_size = cut_len;
-
-                    copy_to_system_clipboard(model.kill_ring, cut_len);
-
-                    wmemmove(&model.buffer[word_start],
-                             &model.buffer[model.pos],
-                             model.size - model.pos + 1);
-
-                    model.size -= cut_len;
-                    model.pos = word_start;
-                }
-                reset_selection_state(model);
-                break;
-            }
-
-
-                // cut current selection
-            case KEY_CTRL_X: {
-                if (model.selection.start == -1 ) break;
-
-                int sel_len = model.selection.end - model.selection.start;
-                log_printf("KEY_CTRL_X: sel start:%d, end:%d, sel_len: %d, '%.*ls'\n",
-                    model.selection.start, model.selection.end, sel_len, sel_len, &model.buffer[model.selection.start]);
-
-                int cut_len = model.selection.end - model.selection.start;
-                if (cut_len > 0) {
-                    copy_selection(model);
-                    delete_selection(model);
-                    model.pos = model.selection.start;
-                }
-                reset_selection_state(model);
-                break;
-            }
-
-
-                 // Copy previous Word (Alt-W)
-            case KEY_ALT_W: {
-                // todo (rob) should this cause the previous word to become the selected text?
-                // Determine the boundary to copy (e.g., previous word or marked range)
-                if (model.pos == 0) break;
-
-                int i = model.pos - 1;
-                while (i >= 0 && iswspace(model.buffer[i])) i--;
-                while (i >= 0 && !iswspace(model.buffer[i])) i--;
-                int word_start = i + 1;
-                int copy_len = model.pos - word_start;
-
-                if (copy_len > 0) {
-                    // 1. Copy text into the internal kill ring
-                    wmemcpy(model.kill_ring, &model.buffer[word_start], copy_len);
-                    model.kill_ring[copy_len] = L'\0';
-                    model.kill_size = copy_len;
-
-                    // 2. Synchronize with OS clipboard
-                    copy_to_system_clipboard(model.kill_ring, copy_len);
-
-                    // 3. DO NOT delete text from model.buffer (buffer and pos stay unchanged)
-                }
-                break;
-            }
-
-                // copy current selection
-            case KEY_CTRL_C: {
-                if (model.selection.start == -1 ) break;
-
-                int copy_len = model.selection.end - model.selection.start;
-                copy_selection(model);
-
-                // todo animate copy action by blinking selection
-
-                break;
-            }
-
-                // select all
-            case KEY_ALT_A: {
-                model.selection.start = 0;
-                model.selection.end = model.size;
-                model.selection_anchor = 0;
-                model.pos = model.size;
-                break;
-            }
-
-
-                // Paste / Yank (Ctrl-Y)
-            case KEY_CTRL_Y:
-            case KEY_CTRL_V: {
-                wchar_t paste_buf[TEXT_LINE_BUFFER_CAPACITY];
-                size_t paste_len = paste_from_system_clipboard(paste_buf, TEXT_LINE_BUFFER_CAPACITY, true);
-
-                if (paste_len == 0 && model.kill_size > 0) {
-                    wmemcpy(paste_buf, model.kill_ring, model.kill_size);
-                    paste_len = model.kill_size;
-                    paste_buf[paste_len] = L'\0';
-                }
-
-                if (paste_len > 0) {
-                    if (model.selection.start != -1 ) {
-                        // we're replacing the selection with the pasted text
-                        delete_selection(model);
-                        model.pos = model.selection.start;
-                        reset_selection_state(model);
-                    }
-
-                    // Clamp to remaining capacity
-                    if (model.size + (int)paste_len >= model.capacity) {
-                        paste_len = model.capacity - 1 - model.size;
-                    }
-
-                    wmemmove(&model.buffer[model.pos + paste_len],
-                             &model.buffer[model.pos],
-                             model.size - model.pos + 1);
-
-                    wmemcpy(&model.buffer[model.pos], paste_buf, paste_len);
-                    model.pos += (int)paste_len;
-                    model.size += (int)paste_len;
-                }
-                break;
-            }
-
-
-
-            default: {
-                // normal text to add
-                // todo this filters out wide chars, change to accept them.
-                if ( key_event < 0x80 && isprint(key_event) && model.size < model.capacity - 1) {
-                    wmemmove(&model.buffer[model.pos + 1],
-                             &model.buffer[model.pos],
-                             model.size - model.pos + 1
-                    );
-
-                    model.buffer[model.pos] = key_event;
-                    model.pos++;
-                    model.size++;
-
-                    // todo (rob) if there is a current selection, replace it with the new text
-                    reset_selection_state(model);
-
-                } else if ( key_event == KEY_PASTE_START) {
-                    // paste from OS System command-V
-                    // todo (rob) if there is a current selection, replace it with the new text
-
-                    wint_t paste_ch;
-                    int p_type;
-
-                    while ((p_type = wget_wch(context.win.get(), &paste_ch)) != ERR) {
-                        if (p_type == KEY_CODE_YES && paste_ch == KEY_PASTE_END) {
-                            break; // Finished consuming bracketed paste
-                        }
-
-                        // Sanitize characters: convert newlines, carriage returns, and control chars to spaces
-                        if (paste_ch == L'\n' || paste_ch == L'\r' || iswcntrl(paste_ch)) {
-                            paste_ch = L' ';
-                        }
-
-                        // Insert into buffer if space permits
-                        if (model.size < model.capacity - 1) {
-                            wmemmove(&model.buffer[model.pos + 1],
-                                     &model.buffer[model.pos],
-                                     model.size - model.pos + 1);
-
-                            model.buffer[model.pos] = (wchar_t)paste_ch;
-                            model.pos++;
-                            model.size++;
-                        }
-                    }
-
-                } else {
-                    // we don't accept this char
-                    return false;
-
-                }
-            }
-        }*/
     }
 
     TextLineInputView::draw(context, model);
@@ -1135,14 +611,14 @@ void TextLineInputController::focusEnter(
     const WidgetContext &context,
     TextLineInputModel &model,
     TextLineInputView &view) {
+
     curs_set(1);
 }
 
 void TextLineInputController::focusExit(
     const WidgetContext &context,
     TextLineInputModel &model,
-    TextLineInputView &view) {
-}
+    TextLineInputView &view)   { }
 
 
 std::shared_ptr<TextLineInputWidget> create_text_widget(WINDOW *parent, int width) {
@@ -1154,4 +630,5 @@ std::shared_ptr<TextLineInputWidget> create_text_widget(WINDOW *parent, int widt
 
     return widget;
 }
+
 } // namespace mazes_n_things
