@@ -143,6 +143,117 @@ struct TextRange {
     ClosedRange range{};
 };
 
+/**
+ * Temporarily hides the cursor and restores it when this guard goes out of scope
+ *
+ * Example:
+ *      void some_modal_operation() {
+            ScopedCursorHide hidden_cursor;
+
+           // Perform any number of drawing operations.
+           // Display menus, dialogs, etc.
+           // Process keyboard and mouse input.
+
+        } // Cursor position and visibility automatically restored.
+ */
+class ScopedCursorHide {
+    int saved_y_{};
+    int saved_x_{};
+    int saved_visibility_{ERR};
+
+public:
+    ScopedCursorHide() {
+        getsyx(saved_y_, saved_x_);
+        saved_visibility_ = curs_set(0);
+    }
+
+    ~ScopedCursorHide() {
+        setsyx(saved_y_, saved_x_);
+        doupdate();
+
+        if (saved_visibility_ != ERR) {
+            curs_set(saved_visibility_);
+        }
+    }
+
+    ScopedCursorHide(const ScopedCursorHide&) = delete;
+    ScopedCursorHide& operator=(const ScopedCursorHide&) = delete;
+};
+
+struct EventInfo {
+    enum Kind {
+        NONE, CHARACTER, KEYCODE, MOUSE,
+    };
+
+    Kind kind{NONE};
+    bool is_ctrl{};  // ctrl key or ctrl+ASCII combination, e.g., tab, ctrl-Q.
+
+    union  {
+        wint_t   character{0};
+        int      key_code;
+        MEVENT   m_event;
+    };
+
+    // This must be created immediately after calling
+    // `int result = wget_wch(window, &ch_)`
+    //  use `EventInfo event{result, ch};`
+    EventInfo( int wget_wch_result,  wint_t ch ) ;
+
+    [[nodiscard]] bool isKeyCode() const {
+        return kind == KEYCODE;
+    }
+
+    [[nodiscard]] bool isCharacter() const {
+        return kind == CHARACTER;
+    }
+
+    [[nodiscard]] bool isCtrlChar() const {
+        return kind == CHARACTER and is_ctrl;
+    }
+
+    [[nodiscard]] bool isMouse() const {
+        return kind == MOUSE;
+    }
+
+
+    [[nodiscard]] const char * kind_name() const {
+        switch (kind) {
+            case CHARACTER:
+                return "CHARACTER";
+            case KEYCODE:
+                return "KEYCODE";
+            case MOUSE:
+                return "MOUSE";
+            case NONE:
+            default:
+                return "NONE";
+        }
+    }
+
+    [[nodiscard]] std::string repr() const {
+        std::string str;
+        switch (kind) {
+            case CHARACTER:
+                str = std::format(
+                    "EventInfo{{ .kind={}, .character={}, .is_ctrl={} }}", kind_name(), character, is_ctrl );
+                break;
+            case KEYCODE:
+                str = std::format(
+                    "EventInfo{{ .kind={}, .key_code={}, .is_ctrl={} }}", kind_name(), key_code, is_ctrl );
+                break;
+            case MOUSE:
+                str = std::format(
+                    "EventInfo{{ .kind={}, .x={}, .y={}, .bstate={} }}", kind_name(), m_event.x, m_event.y, m_event.bstate );
+                break;
+            case NONE:
+            default:
+                str = std::format(
+                    "EventInfo{{ .kind=NONE, .key_code={} }}", key_code );
+                break;
+        }
+        return str;
+    }
+};
 
 
 // -----------------------------------------------------------------
