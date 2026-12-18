@@ -71,7 +71,9 @@ ESC [ 27 ; modifier ; keycode ~
 
 namespace mazes_n_things {
 
-
+#ifndef CTRL
+#define CTRL(x) ( (x) & 0x1F )
+#endif
 
 // ncurses provides these kinds of keyboard shortcuts
 // ctrl + lowercase ASCII char.
@@ -122,6 +124,7 @@ struct KEYBOARD_SHORTCUT {
 #endif
 
 #define KEY_TAB 9 // 0x09, octal 011
+#define KEY_DELETE  0x127
 
 constexpr char SEQ_ALT_F2[] = "\033[1;3Q";
 constexpr int  KEY_ALT_F2 = KEY_F(7); // todo temp this is what Terminal uses for some reason
@@ -131,6 +134,39 @@ constexpr int  KEY_ALT_TAB = KEY_MAX + 1; // todo temp for now. This needs to be
 
 constexpr char SEQ_ESC_ESC[] = "\033\033";
 constexpr int  KEY_ESC_ESC = KEY_MAX + 2; // todo temp for now. This needs to be unique
+
+// Constants to support GNU Readline text editing shortcuts
+constexpr int KEY_CTRL_A = CTRL('A'); // beginning of line, also KEY_HOME
+constexpr int KEY_CTRL_E = CTRL('E'); // end of line, also KEY_END
+constexpr int KEY_CTRL_B = CTRL('B'); // back 1 char, also KEY_LEFT
+constexpr int KEY_CTRL_F = CTRL('F'); // forward 1 char, also KEY_RIGHT
+
+constexpr int KEY_ALT_B = 700; // back 1 word, also option+left
+constexpr int KEY_ALT_F = 701; // forward 1 word, also option+right
+constexpr int KEY_CTRL_H = CTRL('H'); // delete prev character, also KEY_BACKSPACE
+constexpr int KEY_CTRL_D = CTRL('D'); // delete next character, also KEY_DC
+constexpr int KEY_CTRL_K = CTRL('K'); // cut to end of line ("kill")
+constexpr int KEY_CTRL_U = CTRL('U'); // cut to start of line
+constexpr int KEY_CTRL_W = CTRL('W'); // cut previous word
+constexpr int KEY_ALT_W   = 702; // copy previous word
+constexpr int KEY_CTRL_Y = CTRL('Y'); // paste/yank
+
+constexpr int KEY_CTRL_C = CTRL('C'); // Copy current selection
+constexpr int KEY_CTRL_X = CTRL('X'); // Cut current selection
+constexpr int KEY_CTRL_V = CTRL('V'); // paste from app clipboard
+constexpr int KEY_ALT_A  = 703; // select all
+
+// todo these are placeholder numbers for now
+// constexpr int KEY_PASTE_START = 0x1003;
+// constexpr int KEY_PASTE_END   = 0x1004;
+constexpr int KEY_PASTE_START = 0x703;
+constexpr int KEY_PASTE_END   = 0x704;
+constexpr int KEY_SHIFT_ALT_B = 0x705;
+constexpr int KEY_SHIFT_ALT_F = 0x706;
+
+constexpr int KEY_CTRL_ALT_LEFT = 0x707;
+
+void define_known_keys();
 
 } // namespace mazes_n_things
 #endif //MAZES_N_THINGS_KEYS_H
