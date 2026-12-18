@@ -57,6 +57,7 @@ struct WidgetContext {
     Bounds bounds;
     WindowPtr win{};
     bool is_focused{};
+    // todo I think ViewState from Widget needs to be included here
     // void * state{nullptr};
 };
 
@@ -77,7 +78,7 @@ struct IWidget {
     virtual ~IWidget() = default;
 
     virtual void draw(const WidgetContext&) = 0;
-    virtual bool handle_key(const WidgetContext &context, int key) = 0;
+    virtual bool handle_key(const WidgetContext &context, const EventInfo &key_event) = 0;
     virtual bool handle_mouse_event( const WidgetContext& context, MEVENT event ) = 0;
 
     [[nodiscard]] virtual WidgetType widget_type() const = 0;
@@ -124,8 +125,8 @@ public:
           widget_type_(type)  {
     }
 
-    bool handle_key(const WidgetContext &context, int key) override {
-        return controller.handle_key( context, model, view, key );
+    bool handle_key(const WidgetContext &context, const EventInfo &key_event) override {
+        return controller.handle_key( context, model, view, key_event );
     }
 
     bool handle_mouse_event(const WidgetContext& context, MEVENT event) override {
@@ -159,6 +160,7 @@ public:
 
     void focusExit(const WidgetContext& context) override {
         controller.focusExit(context, model, view);
+        curs_set(0);  // hide the cursor when losing focus. A widget that needs a cursor can show it.
     }
 };
 
@@ -169,7 +171,7 @@ public:
 
 struct RawWindowModel{};
 struct RawWindowView {
-    void draw( const WidgetContext& context, const RawWindowModel& model ) {
+    static void draw( const WidgetContext& context, const RawWindowModel& model ) {
         WINDOW* win = context.win.get();
         werase(win);
         wnoutrefresh(win);
@@ -178,10 +180,10 @@ struct RawWindowView {
     }
 };
 struct RawWindowController {
-    bool handle_key(const WidgetContext &context, RawWindowModel& model, RawWindowView& view, int key) {
+    static bool handle_key(const WidgetContext &context, RawWindowModel& model, RawWindowView& view, const EventInfo& key_event ) {
         return false;
     }
-    bool handle_mouse_event(
+    static bool handle_mouse_event(
             const WidgetContext& context,  RawWindowModel& model, RawWindowView& view, MEVENT event) {
         return false;
     }
@@ -349,27 +351,29 @@ struct Layout {
 
 
 
-    [[nodiscard]] bool handle_key(int key) {
+    [[nodiscard]] bool handle_key( const EventInfo& key_event ) {
         if (focused_region_index < regions.size() && regions[focused_region_index].widget()) {
-            return regions[focused_region_index].widget()->handle_key( regions[focused_region_index].make_context(), key);
+            return regions[focused_region_index].widget()->handle_key( regions[focused_region_index].make_context(), key_event);
         }
         return false;
     }
 
     [[nodiscard]] bool handle_mouse_event(MEVENT event) const {
-        bool handled = false;
         for (auto& region: regions ) {
             if (region.contains( {.x = event.x, .y = event.y } )) {
                 if (region.widget()) {
-                    handled =  region.widget()->handle_mouse_event( region.make_context(), event );
+                    bool handled =  region.widget()->handle_mouse_event( region.make_context(), event );
                     if (handled) {
-                        wnoutrefresh(root_window.get());
+                        // todo this refresh may clobber drawing by the region
+                        // we may not need this.
+                        // wnoutrefresh(root_window.get());
+                        return true;
                     }
                 }
                 break;
             }
         }
-        return handled;
+        return false;
     }
 
     // returns the Region containing the MenuBarWidget, or nullptr if no such Region exists
