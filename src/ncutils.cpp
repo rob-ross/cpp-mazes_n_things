@@ -31,7 +31,34 @@
 #include <random>
 #include <stdexcept>
 
+#include "keys.h"
+
 namespace mazes_n_things {
+
+
+
+EventInfo::EventInfo( int wget_wch_result,  wint_t ch ) {
+    if (wget_wch_result == OK) {
+        kind = EventInfo::CHARACTER;
+        character = ch;
+        if (ch < 0x20 or ch == KEY_DELETE) {
+            is_ctrl = true;
+        }
+    } else if (wget_wch_result == KEY_CODE_YES) {
+        if (ch == KEY_MOUSE) {
+            MEVENT mevent;
+            if (getmouse(&mevent) == OK) {
+                kind = EventInfo::MOUSE;
+                m_event = mevent;
+            } else {
+                log_printlnf("EventInfo::EventInfo() : getmouse() failed");
+            }
+        } else {
+            kind = EventInfo::KEYCODE;
+            key_code = ch;
+        }
+    }
+}
 
 // -----------------------------------------------------------------
 //      mouse handling
@@ -381,9 +408,6 @@ void disable_rep() {
     }
 }
 
-// todo these are placeholder numbers for now
-constexpr int KEY_PASTE_START = 0x1003;
-constexpr int KEY_PASTE_END   = 0x1004;
 
 void enable_bracketed_paste() {
     // Tell the terminal emulator to bracket pastes with \033[200~ and \033[201~
