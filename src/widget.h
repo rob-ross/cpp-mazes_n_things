@@ -50,15 +50,21 @@ inline WindowDeleter DEL_WIN;
 
 using WindowPtr = std::shared_ptr<WINDOW>;
 
+struct WidgetProperties {
+    bool is_focusable{true}; // view property
+    bool is_editable{true}; // model property?
+    bool is_disabled{false};  // view property
+    bool is_invisible{false}; // view property
+    bool is_animating{false}; // view property
+};
 
-// TODO context needs to support more than just WINDOW. e.g., MENU, maybe PAD, FORM, PANEL?
-// maybe use variants for this?
 struct WidgetContext {
     Bounds bounds;
     WindowPtr win{};
     bool is_focused{};
     // todo I think ViewState from Widget needs to be included here
     // void * state{nullptr};
+    WidgetProperties state;
 };
 
 enum WidgetType {
@@ -88,14 +94,26 @@ struct IWidget {
 
     virtual void focusEnter(const WidgetContext& context) = 0;
     virtual void focusExit(const WidgetContext& context) = 0;
+
+    virtual bool isFocusable() = 0;
+    virtual void setFocusable(bool is_focusable) = 0;
+    virtual bool isEditable() = 0;
+    virtual void setEditable(bool is_editable) = 0;
+    virtual bool isDisabled() = 0;
+    virtual void setDisabled(bool is_disabled) = 0;
+    virtual bool isInvisible() = 0;
+    virtual void setInvisible(bool is_invisible) = 0;
+    virtual bool isAnimating() = 0;
+    virtual void setAnimating(bool is_animating) = 0;
+
+    [[nodiscard]] virtual WidgetProperties getState() const = 0;
+
 };
 
 
 
 template<class Model, class View, class Controller>
 class Widget : public IWidget {
-
-
 public:
     // public for now. Should these be access methods?
     Model model;
@@ -106,14 +124,7 @@ private:
     WidgetType widget_type_{};
     bool resizable_x{};
     bool resizable_y{};
-
-    struct ViewState {
-        bool is_focused{}; // view property
-        bool is_editable{}; // model property?
-        bool is_disabled{};  // view property
-        bool is_invisible{}; // view property
-        bool is_animating{}; // view property
-    };
+    WidgetProperties state;
 
 public:
     Widget() = default;
@@ -122,8 +133,7 @@ public:
         : model(model_),
           view(view_),
           controller(controller_),
-          widget_type_(type)  {
-    }
+          widget_type_(type)  { }
 
     bool handle_key(const WidgetContext &context, const EventInfo &key_event) override {
         return controller.handle_key( context, model, view, key_event );
@@ -162,6 +172,50 @@ public:
         controller.focusExit(context, model, view);
         curs_set(0);  // hide the cursor when losing focus. A widget that needs a cursor can show it.
     }
+
+    bool isFocusable() override {
+        return state.is_focusable;
+    }
+
+    void setFocusable(bool is_focusable) override {
+        state.is_focusable = is_focusable;
+    }
+
+    bool isEditable() override{
+        return state.is_editable;
+    }
+
+    void setEditable(bool is_editable) override{
+        state.is_editable = is_editable;
+    }
+
+    bool isDisabled() override{
+        return state.is_disabled;
+    }
+
+    void setDisabled(bool is_disabled) override{
+        state.is_disabled = is_disabled;
+    }
+
+    bool isInvisible() override{
+        return state.is_invisible;
+    }
+
+    void setInvisible(bool is_invisible) override{
+        state.is_invisible = is_invisible;
+    }
+
+    bool isAnimating() override{
+        return state.is_animating;
+    }
+
+    void setAnimating(bool is_animating) override{
+        state.is_animating = is_animating;
+    }
+
+    [[nodiscard]] WidgetProperties getState() const  override {
+        return state;
+    }
 };
 
 
@@ -175,8 +229,6 @@ struct RawWindowView {
         WINDOW* win = context.win.get();
         werase(win);
         wnoutrefresh(win);
-        // touchwin(wgetparent(context.win.get()));
-        log_printlnf("RawWindowView::draw called");
     }
 };
 struct RawWindowController {
@@ -198,8 +250,8 @@ using RawWindowWidget = Widget<RawWindowModel, RawWindowView, RawWindowControlle
 
 struct BorderedWindow {
     // note: we expect (in general) that `border` is a  top-level window and content is its sub-window
-    WindowPtr border{};
-    WindowPtr content{};   // typically subwindow of border
+    WindowPtr border{};    // if content has no border, this may be null
+    WindowPtr content{};   // typically subwindow of border, if not, it's a subwindow of the Layout's root_window.
 
     BorderedWindow( WindowPtr b, WindowPtr c) : border{std::move(b)}, content{std::move(c)}  {}
 };
@@ -216,8 +268,12 @@ class Region {
     // Use region.layout.lock() when temporarily accessing the parent, and check whether the resulting shared_ptr is non-null.
     std::weak_ptr<Layout> layout;
     const std::string tag_{};
+    const int id_;
     bool is_focused_{};
-    bool is_focusable_{true};
+
+    bool is_focusable_{true}; // todo this belongs in the Widget state.
+
+    inline static int id_seq{0}; // to generate unique region ids. Not thread safe.
 
 public:
 
@@ -225,19 +281,35 @@ public:
         BorderedWindow bwin,
         std::shared_ptr<IWidget> w, // shared_ptr
         std::weak_ptr<Layout> l,
-        std::string  tag )
+        std::string  tag,
+        int id )
           : bwin_{std::move( bwin )},
             widget_{std::move(w)},
             layout(std::move(l)),
-            tag_{std::move(tag)}    { }
+            tag_{std::move(tag)},
+            id_{id} { }
 
+
+    [[nodiscard]] int getID() const{
+        return id_;
+    }
+
+    /**
+     *  Returns an int that can be used as a unique Region id. These are computed at runtime
+     *  so they may not be the same between execution sessions.
+     *  Not thread safe.
+     * @return the next unique monotonically incrementing int counter value.
+     */
+    static int nextID() {
+        return id_seq++;
+    }
 
     [[nodiscard]] bool contains(Point p) const {
         return bounds().contains(p);
     }
 
     [[nodiscard]] WidgetContext make_context() const {
-        return { .bounds = bounds(), .win = bwin_.content, .is_focused = is_focused_ };
+        return { .bounds = bounds(), .win = bwin_.content, .is_focused = is_focused_, .state = widget_->getState()};
     }
 
     [[nodiscard]] BorderedWindow bordered_window() const {
@@ -350,7 +422,6 @@ struct Layout {
     }
 
 
-
     [[nodiscard]] bool handle_key( const EventInfo& key_event ) {
         if (focused_region_index < regions.size() && regions[focused_region_index].widget()) {
             return regions[focused_region_index].widget()->handle_key( regions[focused_region_index].make_context(), key_event);
@@ -358,15 +429,16 @@ struct Layout {
         return false;
     }
 
-    [[nodiscard]] bool handle_mouse_event(MEVENT event) const {
+    [[nodiscard]] bool handle_mouse_event(MEVENT event)  {
         for (auto& region: regions ) {
             if (region.contains( {.x = event.x, .y = event.y } )) {
                 if (region.widget()) {
+                    if (region.widget()->isFocusable()) {
+                        // give region the focus
+                        setFocusedRegion(region);
+                    }
                     bool handled =  region.widget()->handle_mouse_event( region.make_context(), event );
                     if (handled) {
-                        // todo this refresh may clobber drawing by the region
-                        // we may not need this.
-                        // wnoutrefresh(root_window.get());
                         return true;
                     }
                 }
@@ -397,7 +469,7 @@ struct Layout {
 
 private:
     void change_focused_region(const size_t new_index) {
-        if ( new_index == focused_region_index) {
+        if ( new_index == focused_region_index || !regions[new_index].isFocusable()) {
             // already the focused region, nothing to do
             return;
         }
@@ -421,19 +493,6 @@ public:
         }
         change_focused_region(next_index);
     }
-    // focus the next region in the region vector
-    // void focus_next() {
-    //     last_focused_region_index = focused_region_index;
-    //     const size_t next_index = (focused_region_index + 1) % regions.size();
-    //     // draw currently focused region without focus highlight
-    //     regions[focused_region_index].setFocused(false);
-    //     regions[focused_region_index].draw_noupdate();
-    //     // draw newly focused region with focus highlight
-    //     regions[next_index].setFocused(true);
-    //     regions[next_index].draw_noupdate();
-    //     focused_region_index = next_index;
-    //     doupdate();
-    // }
 
     void focus_previous() {
         const size_t start_index = focused_region_index;
@@ -443,35 +502,23 @@ public:
         }
         change_focused_region(prev_index);
     }
-    // focus the previous region in the region vector
-    // void focus_previous() {
-    //     last_focused_region_index = focused_region_index;
-    //     const size_t prev_index = (focused_region_index + regions.size() - 1) % regions.size();
-    //     regions[focused_region_index].setFocused(false);
-    //     regions[focused_region_index].draw_noupdate();
-    //     regions[prev_index].setFocused(true);
-    //     regions[prev_index].draw_noupdate();
-    //     focused_region_index = prev_index;
-    //     doupdate();
-    // }
 
-    void setFocusedRegion(const int index) {
+    void setFocusedRegion( int index) {
         if ( !regions[index].isFocusable() ){
             log_printlnf("setFocusedRegion(%d): region is not focusable", index);
             return;
         }
         change_focused_region(index);
-        //qqqq
-        // last_focused_region_index = focused_region_index;
-        //
-        // regions[focused_region_index].setFocused(false);
-        // regions[focused_region_index].draw_noupdate();
-        //
-        // regions[index].setFocused(true);
-        // regions[index].draw_noupdate();
-        //
-        // focused_region_index = index;
-        // doupdate();
+    }
+
+    void setFocusedRegion( Region& region_to_focus)  {
+        for (const auto & region : regions) {
+            const int id = region_to_focus.getID();
+            if ( region.getID() == id ) {
+                setFocusedRegion(id);
+                break;
+            }
+        }
     }
 
     [[nodiscard]] const Region& focusedRegion() const {
