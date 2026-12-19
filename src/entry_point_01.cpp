@@ -241,7 +241,8 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
          BorderedWindow{menubar_win_border, menubar_win_content },
         mb_widget,
         layout,
-        "menubar"
+        "menubar",
+        Region::nextID()
     );
     assert(layout->regions.front().content_win() != nullptr && "content_win() returns nullptr");
     layout->regions.front().setFocusable(false);
@@ -270,7 +271,8 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
         BorderedWindow{ center_win_border, center_win} ,
         center_widget,
         layout,
-        "main"
+        "main",
+        Region::nextID()
     );
     layout->setFocusedRegion(1); // center window
 
@@ -290,11 +292,12 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
     wbkgd( win_border.get(), COLOR_PAIR(CPI_MENU_BAR));
     wbkgd( win_content.get(), COLOR_PAIR(CPI_REGION_BORDER)); // set background for the menubar window
     layout->regions.emplace_back(
-     BorderedWindow{win_border, win_content },
-    text_line,
-    layout,
-    "text1"
-);
+        BorderedWindow{win_border, win_content },
+        text_line,
+        layout,
+        "text1",
+        Region::nextID()
+    );
     assert(layout->regions.back().tag() == "text1" && "text1 tag returns nullptr");
 
     return layout;
@@ -343,19 +346,12 @@ void main_event_loop( Layout& layout ) {
     WINDOW * root_win_ptr = layout.root_window.get();
     bool is_running = true;
     while ( is_running ) {
-        wint_t ch;
-        int ret = wget_wch(root_win_ptr, &ch); // blocks
-        if (ret == ERR ) {
+        EventInfo event = EventInfo::nextEvent(root_win_ptr);
+        if ( event.isErr() ) {
             continue;
         }
+        log_printlnf("MEL: %s", event.repr().c_str());
 
-        if (ret == OK ) {
-            log_printlnf("MEL: ret=OK, ch=0%o : 0x%x : dec %d : (char)'%c'", ch, ch, ch, ch);
-        } else {
-            log_printlnf("MEL: ret=KEY_CODE_YES, keycode=0%o : 0x%X : dec %d ", ch, ch, ch );
-        }
-
-        EventInfo event{ret, ch};
 
         // If the event is a keyboard event, forward it to the currently focused Region.
         // if the Region can't handle it, we try to handle it here. Otherwise, the event is unhandled.
@@ -408,7 +404,7 @@ void main_event_loop( Layout& layout ) {
                     if (mb_region) {
                         log_printlnf("Found mb_region");
                         WindowPtr win = mb_region->content_win();
-                        mb_region->widget()->handle_key( {.bounds = window_bounds(win.get()), .win = win }, event);
+                        mb_region->widget()->handle_key( mb_region->make_context(), event);
                     }
                     break;
                 }
@@ -425,18 +421,6 @@ void main_event_loop( Layout& layout ) {
             switch (event.key_code) {
                 case KEY_RESIZE: {
                     resize_layout(layout);
-                    break;
-                }
-
-                case KEY_ALT_F2: {
-                    // activate the menubar
-                    log_printlnf("MEL: KEY_ALT_F2 pressed");
-                    const Region * mb_region = layout.menubar_region();
-                    if (mb_region) {
-                        log_printlnf("Found mb_region");
-                        WindowPtr win = mb_region->content_win();
-                        mb_region->widget()->handle_key( {.bounds = window_bounds(win.get()), .win = win }, event);
-                    }
                     break;
                 }
 
@@ -463,7 +447,7 @@ void main_event_loop( Layout& layout ) {
                 }
             }
         } else {
-            log_printlnf("Unknown EventInfo: %s", event.repr().c_str());
+            log_printlnf("MEL: unhandled event: %s", event.repr().c_str());
         }
 
 
@@ -523,7 +507,7 @@ int main(int argc, const char * logfile_path) {
     // is imperceptible to a human, but still slow enough for the keyboard to send all the characters in the sequence.
     // note it cannot be set to 0, or no escape sequences can ever be processed as a single sequence.
     set_escdelay(25); // a good value is 25-50 ms.
-    // set_escdelay(150);
+    set_escdelay(100);
 
     // hide the visible cursor indicator, normally it's a vertical or horizontal line, or a block. It can blink. These
     // options are set in the Terminal's settings menu. we have no control over these via ncurses. But we can show
