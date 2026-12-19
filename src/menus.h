@@ -155,9 +155,18 @@ public:
         const MenuView &view_,
         const MenuController &controller_,
         BorderedWindow bwin,
-        // WINDOW * menu_sub_win,
         Coordinate origin )
-        : Widget(model_, view_, controller_ ,WT_MENU), bordered_window_{std::move(bwin)}, origin_{origin} {}
+        : Widget(
+            model_, view_, controller_ ,WT_MENU),
+            bordered_window_{std::move(bwin)},
+            origin_{origin} {
+
+        // From the user perspective a popup menu has focus when it's active, but these are temporary overlays.
+        // Popups are modal and run their own event loop while active, so events aren't propagated up
+        // to the Region or Layout. Thus, the framework does not consider a popup menu to be "focused"  when active.
+        MenuPopupWidget::setFocusable(false);
+        MenuPopupWidget::setEditable(false);
+    }
 
 
     ~MenuPopup() override {
@@ -177,7 +186,8 @@ public:
 
 
     void show( PANEL* target_panel, Coordinate pos = { .x = 0, .y = 0 }) {
-        view.draw( { window_bounds(content_win().get()), content_win()}, model);
+        MenuView::draw( make_context(), model);
+
         // Bring the panel to the top and draw it
         show_panel(target_panel);
         top_panel(target_panel);
@@ -195,8 +205,23 @@ public:
         return bordered_window_.border;
     }
 
+    [[nodiscard]] Bounds border_bounds() const {
+        return window_bounds(border_win().get());
+    }
+
     [[nodiscard]] WindowPtr content_win() const {
         return bordered_window_.content;
+    }
+
+    [[nodiscard]] Bounds content_bounds() const {
+        return window_bounds(content_win().get());
+    }
+
+    [[nodiscard]] WidgetContext make_context() const {
+        // todo I refactored WidgetContext to include view property state. keep an eye out for bugs related to
+        // using the border bounds vs content bounds.
+        // return { .bounds = bounds(), .win = bwin_.content, .is_focused = is_focused_, .state = widget_->getState()};
+        return { .bounds = content_bounds(), .win = content_win(), .is_focused = false, .state = getState()};
     }
 
 private:

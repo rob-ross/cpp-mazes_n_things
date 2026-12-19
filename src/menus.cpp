@@ -240,8 +240,7 @@ bool MenuBarController::handle_key(const WidgetContext &context, MenuBarModel &m
     int key = key_event.kind == EventInfo::CHARACTER ? key_event.character : key_event.key_code;
 
     switch (key) {
-        case KEY_ESC:
-        case KEY_ALT_F2: {
+        case KEY_ESC: {
             ScopedCursorHide hidden_cursor;
             int menu_index = 0; // we just display the first menu when the menubar gets activated by the keyboard
             model.highlighted_menu_index = 0;
@@ -253,7 +252,7 @@ bool MenuBarController::handle_key(const WidgetContext &context, MenuBarModel &m
             // clear  selected title
             model.highlighted_menu_index.reset();
             MenuBarView::draw(context, model);
-            log_printlnf("KEY_ALT_F2 handled in MenuBarController::handle_key");
+            log_printlnf("KEY_ESC handled in MenuBarController::handle_key");
             break;
         }
         default:
@@ -462,7 +461,7 @@ MenuResult activate_menubar_menu_dropdown(
 
     // create a panel for displaying the menu on top of existing Layouts
     PANEL *target_panel = new_panel(state.menu_window().get());
-    state.popup.show(target_panel, menubar_context.bounds.position);
+    state.popup.show( target_panel, menubar_context.bounds.position);
 
     bool in_menu = true;
     int menu_count = static_cast<int>(model.menus.size());
@@ -490,9 +489,9 @@ MenuResult activate_menubar_menu_dropdown(
 
                         case KEY_UP:
                         case KEY_DOWN: {
-                            Bounds win_bounds = window_bounds(state.popup.content_win().get());
-                            WidgetContext menu_context{. bounds = win_bounds, .win = state.popup.content_win()};
-                            state.popup.handle_key(menu_context, event);
+                            // Bounds win_bounds = window_bounds(state.popup.content_win().get());
+                            // WidgetContext menu_context{. bounds = win_bounds, .win = state.popup.content_win()};
+                            state.popup.handle_key(state.popup.make_context(), event);
                             break;
                         }
 
@@ -501,12 +500,12 @@ MenuResult activate_menubar_menu_dropdown(
                             // Enter key
                             int curr_item_index = state.popup.model.selected_item;
                             if (curr_item_index != -1) {
-                                Bounds win_bounds = window_bounds(state.popup.content_win().get());
-                                WidgetContext menu_context{. bounds = win_bounds, .win = state.popup.content_win()};
+                                // Bounds win_bounds = window_bounds(state.popup.content_win().get());
+                                // WidgetContext menu_context{. bounds = win_bounds, .win = state.popup.content_win()};
                                 // (Optional) Store selection details or trigger a callback here
                                 log_printlnf("menu item #%d selected: %s",
                                              curr_item_index, state.popup.model.items[curr_item_index].name.c_str());
-                                blink_selected_menu_item(menu_context, state.popup);
+                                blink_selected_menu_item(state.popup.make_context(), state.popup);
                                 selected_result = {
                                     .menu_id = state.popup.model.id,
                                     .item_index = curr_item_index,
@@ -539,7 +538,7 @@ MenuResult activate_menubar_menu_dropdown(
                             // highlight_menubar_title(menubar_context, model, state.menu_index );
                             MenuBarView::draw(menubar_context, model);
 
-                            state.popup.show(target_panel, menubar_context.bounds.position);
+                            state.popup.show( target_panel, menubar_context.bounds.position);
 
                             break;
                         }
@@ -574,10 +573,10 @@ MenuResult activate_menubar_menu_dropdown(
 
                         if (!state.popup.model.items[win_pos.y].is_disabled) {
                             MenuItemModel mim = state.popup.model.items[win_pos.y];
-                            Bounds win_bounds = window_bounds(state.popup.content_win().get());
-                            WidgetContext menu_context{. bounds = win_bounds, .win = state.popup.content_win()};
+                            // Bounds win_bounds = window_bounds(state.popup.content_win().get());
+                            // WidgetContext menu_context{. bounds = win_bounds, .win = state.popup.content_win()};
                             state.popup.model.selected_item = win_pos.y;
-                            blink_selected_menu_item(menu_context, state.popup);
+                            blink_selected_menu_item(state.popup.make_context(), state.popup);
                             selected_result = {
                                 .menu_id = state.popup.model.id,
                                 .item_index = win_pos.y,
@@ -616,7 +615,7 @@ MenuResult activate_menubar_menu_dropdown(
                         // replaces the panel's window with a new one
                         replace_panel(target_panel, state.menu_window().get());
 
-                        state.popup.show(target_panel, menubar_context.bounds.position);
+                        state.popup.show( target_panel, menubar_context.bounds.position);
                     }
                 }
             }
@@ -626,6 +625,7 @@ MenuResult activate_menubar_menu_dropdown(
             // unknown
             log_printlnf("activate_menubar_menu_dropdown : unknown event kind: %s", event.repr().c_str());
         }
+
 
         // 5. CRITICAL: Redraw the panel z-stack to render the new highlight
         update_panels();
