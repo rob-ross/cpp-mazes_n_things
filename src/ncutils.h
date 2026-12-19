@@ -14,6 +14,9 @@
 #include "ncurses_compat.h"
 #include <string>
 
+#include <climits>
+#include <cwchar>
+
 namespace mazes_n_things {
 
     // macros to translate a printable ASCII value to/from its control-modified key code
@@ -180,24 +183,42 @@ public:
     ScopedCursorHide& operator=(const ScopedCursorHide&) = delete;
 };
 
+inline std::string to_utf8(wint_t character) {
+    std::mbstate_t state{};
+    char buffer[MB_LEN_MAX];
+
+    const auto len = std::wcrtomb(
+        buffer, static_cast<wchar_t>(character), &state);
+
+    if (len == static_cast<std::size_t>(-1))
+        return "\uFFFD";  // Unicode replacement character
+
+    return std::string(buffer, len);
+}
+
 struct EventInfo {
     enum Kind {
-        NONE, CHARACTER, KEYCODE, MOUSE,
+        ERROR = ERR, NONE = 0, CHARACTER, KEYCODE, MOUSE, UNDEFINED
     };
 
     Kind kind{NONE};
     bool is_ctrl{};  // ctrl key or ctrl+ASCII combination, e.g., tab, ctrl-Q.
 
     union  {
-        wint_t   character{0};
+        wint_t   character;
         int      key_code;
         MEVENT   m_event;
+        wint_t   undef_seq[32];
     };
 
     // This must be created immediately after calling
     // `int result = wget_wch(window, &ch_)`
     //  use `EventInfo event{result, ch};`
     EventInfo( int wget_wch_result,  wint_t ch ) ;
+
+    EventInfo( wint_t *ch );
+
+    static EventInfo nextEvent(WINDOW *win_ptr);
 
     [[nodiscard]] bool isKeyCode() const {
         return kind == KEYCODE;
@@ -215,6 +236,14 @@ struct EventInfo {
         return kind == MOUSE;
     }
 
+    [[nodiscard]] bool isErr() const {
+        return kind == ERROR;
+    }
+
+    [[nodiscard]] bool isUndefined() const {
+        return kind == UNDEFINED;
+    }
+
 
     [[nodiscard]] const char * kind_name() const {
         switch (kind) {
@@ -224,6 +253,10 @@ struct EventInfo {
                 return "KEYCODE";
             case MOUSE:
                 return "MOUSE";
+            case ERROR:
+                return "ERROR";
+            case UNDEFINED:
+                return "UNDEFINED";
             case NONE:
             default:
                 return "NONE";
@@ -235,20 +268,36 @@ struct EventInfo {
         switch (kind) {
             case CHARACTER:
                 str = std::format(
-                    "EventInfo{{ .kind={}, .character={}, .is_ctrl={} }}", kind_name(), character, is_ctrl );
+                    "EventInfo{{ .kind={0}, .is_ctrl={1}, wchar: '{2}' oct:{3:#o} U+{3:04X} dec:{3:d}  }}",
+                                kind_name(), is_ctrl, to_utf8(character) , character  );
                 break;
             case KEYCODE:
                 str = std::format(
-                    "EventInfo{{ .kind={}, .key_code={}, .is_ctrl={} }}", kind_name(), key_code, is_ctrl );
+                    "EventInfo{{ .kind={0}, .is_ctrl={1}, .key_code: oct:{2:#o} 0x{2:04X} dec:{2:d} }}",
+                        kind_name(), is_ctrl, key_code );
                 break;
             case MOUSE:
                 str = std::format(
-                    "EventInfo{{ .kind={}, .x={}, .y={}, .bstate={} }}", kind_name(), m_event.x, m_event.y, m_event.bstate );
+                    "EventInfo{{ .kind={}, .x={}, .y={}, .bstate=0x{:04X} }}",
+                        kind_name(), m_event.x, m_event.y, m_event.bstate );
+                break;
+            case UNDEFINED: {
+                str = "EventInfo{ .kind=UNDEFINED";
+                const wint_t *ptr = undef_seq;
+                while ( *ptr ) {
+                    str += std::format(
+                    ", {0:#o}|0x{0:04X}", *ptr++ );
+                }
+                break;
+            }
+            case ERROR:
+                str = std::format(
+                    "EventInfo{{ .kind=ERROR }}" );
                 break;
             case NONE:
             default:
                 str = std::format(
-                    "EventInfo{{ .kind=NONE, .key_code={} }}", key_code );
+                    "EventInfo{{ .kind=NONE, .key_code: oct:{0:#o} 0x{0:04X} dec:{0:d} }}", key_code );
                 break;
         }
         return str;
@@ -336,7 +385,7 @@ int mvderwin_s(WINDOW * win, int new_y, int new_x, const char * msg = "");
 // Consumes and discards any pending characters arriving in rapid succession after an ESC.
 // If out_buff is not nullptr, the discarded chars will be written to the buffer, which must
 // have sufficient size. 10 elements should be good enough?
-void drain_event_buffer(WINDOW *win, wint_t * out_buff);
+int drain_event_buffer(WINDOW *win, wint_t * out_buff);
 
 } //namespace mazes_n_things
 #endif //MAZES_N_THINGS_NCUTILS_H

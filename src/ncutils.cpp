@@ -57,7 +57,43 @@ EventInfo::EventInfo( int wget_wch_result,  wint_t ch ) {
             kind = EventInfo::KEYCODE;
             key_code = ch;
         }
+    } else if ( wget_wch_result == ERR ) {
+        kind = ERROR;
+        character = 0;
     }
+}
+
+EventInfo::EventInfo( wint_t *ch ) : kind{ UNDEFINED }, undef_seq{} {
+    int i = 0;
+    while ( *ch and i < 32 ) {
+        undef_seq[i++] = *ch++;
+    }
+}
+
+EventInfo EventInfo::nextEvent(WINDOW *win_ptr) {
+    wint_t ch;
+    int ret = wget_wch(win_ptr, &ch);
+    if (ret == ERR) {
+        return EventInfo{ERR, 0};
+    }
+    if ( ret == OK && ch == 27) {
+        wint_t buf[32]{};
+        buf[0] = KEY_ESC;
+        int char_count = drain_event_buffer(win_ptr, &buf[1]);
+        if (char_count == 0 ) {
+            return EventInfo{ret, ch};
+        }
+        // undefined key sequence
+        return EventInfo{ buf };
+    }
+    return EventInfo{ret, ch};
+
+    // Some terminals encode Shift+Option+Arrow as ESC followed by
+    // the ncurses key code (for example KEY_LEFT == 0x0104), not
+    // as one byte escape sequence that define_key() can match.
+    // In general, if we get an ESC character immediately followed by
+    // other characters, ncurses is returning an unmapped sequence.
+    // so we will collect these characters and report them as not defined.
 }
 
 // -----------------------------------------------------------------
@@ -503,7 +539,7 @@ int mvderwin_s(WINDOW * win, int new_y, int new_x, const char * msg) {
 // Consumes and discards any pending characters in the ncurses event buffer.
 // If out_buff is not nullptr, the discarded chars will be written to the argument buffer, which must
 // have sufficient size. 10 elements should be good enough?
-void drain_event_buffer(WINDOW *win, wint_t * out_buff) {
+int drain_event_buffer(WINDOW *win, wint_t * out_buff) {
     // 1. Capture the existing timeout configuration
     int old_delay = wgetdelay(win);
 
@@ -524,6 +560,7 @@ void drain_event_buffer(WINDOW *win, wint_t * out_buff) {
 
     // 3. Restore the original timeout configuration
     wtimeout(win, old_delay);
+    return char_count;
 }
 
 } // namespace mazes_n_things
