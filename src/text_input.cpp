@@ -38,7 +38,7 @@ void TextLineInputView::draw(const WidgetContext &context, const TextLineInputMo
     WINDOW *win_ptr = context.win.get();
     werase(win_ptr);
     int visible_width = getmaxx(win_ptr);
-    log_printlnf("window bounds: %s,  visible_width=%d", window_bounds(win_ptr).toString().c_str(), visible_width);
+    // log_printlnf("window bounds: %s,  visible_width=%d", window_bounds(win_ptr).toString().c_str(), visible_width);
 
     // todo this update smells like it belongs in the controller, not the view
     update_text_input_scroll_offset(const_cast<TextLineInputModel &>(model), visible_width);
@@ -69,22 +69,18 @@ void TextLineInputView::draw(const WidgetContext &context, const TextLineInputMo
 
     // Position cursor relative to screen coordinates
     int scrolled_pos = model.pos - model.scroll_offset;
-    log_printlnf("model.pos=%d, scroll_offset=%d", model.pos, model.scroll_offset);
+    // log_printlnf("model.pos=%d, scroll_offset=%d", model.pos, model.scroll_offset);
 
     int result = wmove(win_ptr, 0, scrolled_pos);
-    log_printlnf("Moving cursor to r:%d, c:%d, result=%d", 0, scrolled_pos, result);
-
-    // todo temp debug
-    result = wmove(win_ptr, 50, 50);
-    log_printlnf("Moving cursor to r:%d, c:%d, result=%d", 50, 50, result);
+    // log_printlnf("Moving cursor to r:%d, c:%d, result=%d", 0, scrolled_pos, result);
 
     wnoutrefresh(win_ptr);
 
-    log_printlnf("win:y:%d, x:%d, model.pos:%d, model.scroll_offset:%d, scrolled pos:%d, "
-                 "sel x:%d, y:%d, a:%d",
-                 getcury(win_ptr), getcurx(win_ptr),
-                 model.pos, model.scroll_offset, scrolled_pos,
-                 model.selection.start, model.selection.end, model.selection_anchor);
+    // log_printlnf("win:y:%d, x:%d, model.pos:%d, model.scroll_offset:%d, scrolled pos:%d, "
+    //              "sel x:%d, y:%d, a:%d",
+    //              getcury(win_ptr), getcurx(win_ptr),
+    //              model.pos, model.scroll_offset, scrolled_pos,
+    //              model.selection.start, model.selection.end, model.selection_anchor);
 }
 
 
@@ -151,10 +147,9 @@ bool TextLineInputController::handle_key(
     TextLineInputView &view,
     const EventInfo &key_event) {
     // todo we need two switches discriminated by key_event.kind, ie. CHARACTER vs KEY_CODE
-    if ((key_event.kind == EventInfo::CHARACTER and key_event.is_ctrl) or
-        key_event.kind == EventInfo::KEYCODE) {
+    if ( key_event.isCtrlChar() or key_event.isKeyCode() ) {
         // non-printable control, function, accelerator shortcuts, editor meta commands
-        int key = key_event.kind == EventInfo::CHARACTER ? key_event.character : key_event.key_code;
+        int key = key_event.isCharacter() ? key_event.character : key_event.key_code;
         switch (key) {
             // jump to beginning of line
             case KEY_CTRL_A:
@@ -257,7 +252,7 @@ bool TextLineInputController::handle_key(
             }
 
             // add the previous word to current selection
-            case KEY_SHIFT_ALT_B: {
+            case KEY_ALT_SHIFT_B: {
                 if (model.pos == 0) {
                     break;
                 }
@@ -309,7 +304,7 @@ bool TextLineInputController::handle_key(
             }
 
             // add the next word to current selection
-            case KEY_SHIFT_ALT_F: {
+            case KEY_ALT_SHIFT_F: {
                 if (model.pos == model.size) {
                     break;
                 }
