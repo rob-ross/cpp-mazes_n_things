@@ -26,6 +26,42 @@ set(PROJ_SRC_DIR     ${PROJ_ROOT_DIR}/src)
 set(PROJ_TEST_DIR    ${PROJ_ROOT_DIR}/test)
 
 
+# Conditional compile flags
+message(NOTICE "CMAKE_C_COMPILER_ID ==  ${CMAKE_C_COMPILER_ID}")
+##############################################################
+# GCC Debug Compile Flags
+##############################################################
+set( GCC_FLAGS_DEBUG "" )
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    # todo deal with the pedantic warnings in gcc which is much more strict than clang
+    string(APPEND GCC_FLAGS_DEBUG "\
+        -Wshadow=local \
+        -Wno-error=pedantic \
+        -Wno-vla-parameter \
+        -Wno-nonnull-compare \
+        -Wno-unknown-attributes \
+    " )
+    message(STATUS "set GCC_FLAGS_DEBUG to ${GCC_FLAGS_DEBUG}")
+endif()
+
+##############################################################
+# CLANG Debug Compile Flags
+##############################################################
+set( CLANG_FLAGS_DEBUG "" )
+if(CMAKE_C_COMPILER_ID MATCHES "Clang|AppleClang")
+    # -Wno-unknown-warning-option
+    string(APPEND CLANG_FLAGS_DEBUG "\
+         -Wshadow \
+         -Wno-nested-anon-types \
+         -Wno-gnu-anonymous-struct \
+         -Wno-gnu-include-next \
+         -Wno-gnu-zero-variadic-macro-arguments \
+         -Wno-unknown-attributes \
+         -Wno-unused-private-field \
+    " )
+    message(STATUS "set CLANG_FLAGS_DEBUG to ${CLANG_FLAGS_DEBUG}")
+endif()
+
 # -fsanitize=leak doesn't work on some Mac OS.... todo investigate
 
 if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
@@ -42,15 +78,15 @@ endif()
 # Helpful for debugging (CMake usually does some of this in Debug, but explicit is fine)
 set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} ${SAN_FLAGS} \
     -O0 -g -D_XOPEN_SOURCE_EXTENDED=1 \
-    -Wall -Wpedantic -Wextra -Werror -Wshadow=local -Wimplicit-fallthrough \
+    -Wall -Wpedantic -Wextra -Werror  -Wimplicit-fallthrough \
     -fno-omit-frame-pointer \
-    -Wno-unknown-attributes \
     -Wno-unused-const-variable \
     -Wno-unused-parameter \
     -Wno-unused-function \
     -Wno-unused-variable \
     -Wno-unused-but-set-variable \
-    -Wno-unused-private-field\
+    ${GCC_FLAGS_DEBUG}  \
+    ${CLANG_FLAGS_DEBUG} \
 ")
 
 
