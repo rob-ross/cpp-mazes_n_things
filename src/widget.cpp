@@ -8,6 +8,12 @@
 
 namespace mazes_n_things {
 
+
+
+
+
+
+
 //// ------------------------------------------------------------
 ////
 ////    REGION
@@ -33,8 +39,8 @@ int Region::nextID() {
     return id_;
 }
 
-[[nodiscard]] bool Region::contains(Point p) const {
-    return bounds().contains(p);
+[[nodiscard]] bool Region::contains(Coord c) const {
+    return bounds().contains(c);
 }
 
 [[nodiscard]] WidgetContext Region::make_context() const {
@@ -85,11 +91,7 @@ void Region::setFocused(bool is_focused) {
 
 
 [[nodiscard]] bool Region::isFocusable() const {
-    return is_focusable_;
-}
-
-void Region::setFocusable(bool is_focusable) {
-    is_focusable_ = is_focusable;
+    return widget()->isFocusable();
 }
 
 

@@ -8,13 +8,13 @@
 
 Design overview:
 
-Layout owns regions and focus.
-Region owns Bounds, an IWidget, and the associated drawing window.
+Layout owns Regions and focus.
+Region owns an IWidget and the associated drawing WINDOW*. Region's Bounds are delegated to its Widget
 WidgetContext temporarily communicates those values during rendering.
-View renders within the supplied rectangle.
+View renders within the supplied content window, a WINDOW*.
 Widget delegates to its view and controller.
 
-MenuBarModel, TextInputModel, etc.: pure state.
+MenuModel, MenuBarModel, TextInputModel, etc.: pure state.
 Widget views: ncurses rendering and ncurses resource adapters.
 Widget controllers: input-to-model logic.
 */
@@ -36,9 +36,12 @@ struct Layout;
 struct MenuBarModel;
 struct TextRange;
 
-using Point = Coordinate;
+using Coord = Coordinate;
 
 struct WindowDeleter {
+    // todo we have to consider how to delete the associated border and content windows.
+    // there is a parent relationship among them, and children must be deleted before parents.
+    // and there is a different delete method for derived windows vs new windows.
     void operator()(WINDOW* window) const noexcept {
         if (window != nullptr) {
             delwin(window);
@@ -46,6 +49,7 @@ struct WindowDeleter {
     }
 } ;
 
+// used by shared_ptr to delete a ncurses WINDOW*
 inline WindowDeleter DEL_WIN;
 
 using WindowPtr = std::shared_ptr<WINDOW>;
@@ -62,8 +66,6 @@ struct WidgetContext {
     Bounds bounds;
     WindowPtr win{};
     bool is_focused{};
-    // todo I think ViewState from Widget needs to be included here
-    // void * state{nullptr};
     WidgetProperties state;
 };
 
@@ -220,10 +222,11 @@ public:
 
 
 // -----------------------------------------------------------------
-//   NCurses Window Widget
+//   Raw Window Widget
 // -----------------------------------------------------------------
 
 struct RawWindowModel{};
+
 struct RawWindowView {
     static void draw( const WidgetContext& context, const RawWindowModel& model ) {
         WINDOW* win = context.win.get();
@@ -231,6 +234,7 @@ struct RawWindowView {
         wnoutrefresh(win);
     }
 };
+
 struct RawWindowController {
     static bool handle_key(const WidgetContext &context, RawWindowModel& model, RawWindowView& view, const EventInfo& key_event ) {
         return false;
@@ -243,35 +247,32 @@ struct RawWindowController {
     static void focusExit(const WidgetContext &context, RawWindowModel &model, RawWindowView &view){};
 };
 
-
 using RawWindowWidget = Widget<RawWindowModel, RawWindowView, RawWindowController>;
-
 
 
 struct BorderedWindow {
     // note: we expect (in general) that `border` is a  top-level window and content is its sub-window
     WindowPtr border{};    // if content has no border, this may be null
     WindowPtr content{};   // typically subwindow of border, if not, it's a subwindow of the Layout's root_window.
-
     BorderedWindow( WindowPtr b, WindowPtr c) : border{std::move(b)}, content{std::move(c)}  {}
 };
 
-// -----------------------------------------------------------------
-//   Region
-// -----------------------------------------------------------------
+
+//// ------------------------------------------------------------
+////
+////    REGION
+////
+//// ------------------------------------------------------------
 
 
 class Region {
     BorderedWindow bwin_;
-    // WindowPtr window;
     std::shared_ptr<IWidget> widget_;
     // Use region.layout.lock() when temporarily accessing the parent, and check whether the resulting shared_ptr is non-null.
     std::weak_ptr<Layout> layout;
     const std::string tag_{};
     const int id_;
     bool is_focused_{};
-
-    bool is_focusable_{true}; // todo this belongs in the Widget state.
 
     inline static int id_seq{0}; // to generate unique region ids. Not thread safe.
 
@@ -302,7 +303,7 @@ public:
 
     [[nodiscard]] int getID() const;
 
-    [[nodiscard]] bool contains(Point p) const;
+    [[nodiscard]] bool contains(Coord c) const;
 
     [[nodiscard]] WidgetContext make_context() const;
 
@@ -329,13 +330,19 @@ public:
 
     [[nodiscard]] bool isFocusable() const ;
 
-    void setFocusable(bool is_focusable);
-
     void draw(bool is_focused);
 
     void draw_noupdate();
 
 };
+
+
+//// ------------------------------------------------------------
+////
+////    LAYOUT
+////
+//// ------------------------------------------------------------
+
 
 // a Layout is designed to take up the entire terminal screen.
 // it's useful to have special members for the MenuBar and MainWindow regions.
