@@ -32,7 +32,6 @@ enum class ColorState { NONE, STARTED, CAN_CHANGE };
 
 struct GlobalState {
     ColorState color_state{ColorState::NONE};
-    MenuPopupManager popup_manager;
 };
 
 constexpr int MENUBAR_HEIGHT = 1; // no border
@@ -211,11 +210,12 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
 
     MenuBarModel mbm = create_menubar_model();
     MenuBarView  mbv{ };
-    MenuBarController mbc{gstate.popup_manager};
+    MenuBarController mbc{};
 
     const int menu_bar_beg_y = getbegy(menubar_win_content_ptr);
 
     // create a ncurses WINDOW* for each MenuModel in the menubar
+    MenuPopupManager& popup_manager = MenuPopupManager::getInstance();
     for (size_t i{}; i < mbm.menus.size(); i++ ) {
         // display origin of menubar popup menus is one col to the left of the menu title and one row down
         Coordinate menu_origin{ .x= mbm.titles[i].range.start - 1, .y = menu_bar_beg_y + 1 };
@@ -223,7 +223,7 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
         MenuView mv{};
         MenuController mc{};
         // register the new menu with the MenuPopupManager
-        gstate.popup_manager.add_popup( mbm.menus[i].id, { mbm.menus[i], mv, mc, bwin,  menu_origin} );
+        popup_manager.add_popup( mbm.menus[i].id, { mbm.menus[i], mv, mc, bwin,  menu_origin} );
     }
 
     std::shared_ptr<MenuBarWidget> mb_widget = std::make_shared<MenuBarWidget>( mbm, mbv, mbc, WT_MENUBAR );
@@ -536,7 +536,7 @@ int main(int argc, const char * logfile_path) {
     // nodelay/notimeout/keypad (or keyok) per window as needed
     // if using color, start_color(), create colors and color pairs
 
-    GlobalState gstate{ .color_state = ColorState::NONE, .popup_manager = MenuPopupManager{} };
+    GlobalState gstate{ .color_state = ColorState::NONE };
 
     // test_colors();
 
