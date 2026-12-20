@@ -238,9 +238,9 @@ struct KeycodeSequences {
     std::string name;
     std::vector<std::string> sequences;
 
-    KeycodeSequences(int keycode, std::string name, const char* const* seqs)
-        : keycode(keycode),
-          name(std::move(name))  {
+    KeycodeSequences(int kc, std::string nm, const char* const* seqs)
+        : keycode(kc),
+          name(std::move(nm))  {
         for (std::size_t index = 0; seqs[index] != nullptr; ++index) {
             sequences.emplace_back(seqs[index]);
         }
@@ -289,7 +289,7 @@ ctrl + alt
     Left    Term: '^[^[[D'                      Ghosttty: '^[[1;7D' built-in, kLFT7 = 561 dec
     Right   Term: '^[^[[C'                      Ghosttty: '^[[1;7C' built-in, kRIT7 = 576 dec
     Up      Term: '^[^[[A'  (Same as alt-up)    Ghosttty: '^[[1;7A' built-in, kUP7  = 582 dec
-    Down    Term: '^[^[[B'  (Same as alt-down   Ghosttty: '^[[1;7B' built-in  kDN7  = 541 dec
+    Down    Term: '^[^[[B'  (Same as alt-down   Ghosttty: '^[[1;7B' built-in  kDN7  = 541 dec¬
 
 ctrl + shift
     Left    Term: '^[[D'   (Same as KEY_LEFT)   Ghosttty: '^[[1;6D' built-in kLFT6 = 560 dec
