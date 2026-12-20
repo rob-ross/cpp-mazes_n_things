@@ -56,244 +56,7 @@ rather than using symbols.
 namespace mazes_n_things {
 constexpr char LINE_SEP_CHAR = '-';
 
-MenuResult process_menubar_click(
-    const WidgetContext &context, MenuBarModel &model, const MEVENT &event, MenuPopupManager &pm);
 
-MenuResult activate_menubar_menu_dropdown(
-    const WidgetContext &menubar_context, int menu_index, MenuBarModel &model, MenuPopupManager &pm);
-
-// -----------------------------------------------------------------
-//   Menu
-// -----------------------------------------------------------------
-
-// return the index of the next enabled item that follows
-// the model[start_index] item.
-static int next_enabled_menu_item(MenuModel &model, int start_index) {
-    const int count = static_cast<int>(model.items.size());
-    start_index = start_index < 0 ? -1 : start_index;
-    int i = start_index + 1;
-    while (i < count) {
-        if (!model.items[i].is_disabled) {
-            return i;
-        }
-        i++;
-    }
-    // no enabled item after start_index
-    return -1;
-}
-
-// return the index of the previous enabled item that precedes
-// the model[start_index] item.
-static int prev_enabled_menu_item(MenuModel &model, int start_index) {
-    const int count = static_cast<int>(model.items.size());
-    start_index = (start_index < 0 || start_index >= count) ? count : start_index;
-    int i = start_index - 1;
-    while (i >= 0) {
-        if (!model.items[i].is_disabled) {
-            return i;
-        }
-        i--;
-    }
-    // no enabled item before start_index
-    return -1;
-}
-
-void MenuView::draw(const WidgetContext &context, const MenuModel &model) {
-    // we assume context.win is the subwindow to draw into. we can always get the parent border window from this if needed
-    WindowPtr win = context.win;
-    WINDOW *win_ptr = context.win.get();
-    // for now, we just draw the titles.
-    werase(win_ptr);
-    wmove(win_ptr, 0, 0);
-    constexpr chtype line_ch = L'─';
-    Bounds win_bounds = window_bounds(win_ptr);
-    int selected_index = model.selected_item;
-    int item_count = static_cast<int>(model.items.size());
-
-    for (int i = 0; i < item_count; ++i) {
-        // determine colors
-        unsigned color_pair{};
-        if (model.items[i].is_separator || model.items[i].is_disabled) {
-            color_pair = COLOR_PAIR(CPI_MENU_BODY_DISABLED);
-        } else if (i == selected_index) {
-            color_pair = COLOR_PAIR(CPI_MENU_BODY_HIGHLIGHT);
-        }
-        if (color_pair)
-            wattron(win_ptr, color_pair);
-        wmove(win_ptr, i, 0);
-        if (model.items[i].is_separator) {
-            whline(win_ptr, 0, win_bounds.size.width);
-        } else {
-            // name is left-aligned, and we pad with spaces to the end of the window so highlighted selection
-            // spans the entire window.
-            wprintw(win_ptr, "%-*s", win_bounds.size.width, model.items[i].name.c_str());
-
-            // print mnemonic right-justified.
-            wchar_t buf[32]{};
-            size_t ret = std::mbstowcs(buf, model.items[i].desc.c_str(), 31);
-            int right_pos = win_bounds.size.width - 1;
-            int num_wchars = static_cast<int>(std::wcslen(buf));
-            // print mnemonic chars from right to left
-            for (int x = num_wchars; x > 0; x--) {
-                wmove(win_ptr, i, right_pos - (num_wchars - x));
-                wprintw(win_ptr, "%lc", buf[x - 1]);
-            }
-        }
-        if (color_pair)
-            wattroff(win_ptr, color_pair);
-    }
-
-    if (is_subwin(win_ptr)) {
-        // handles case were parent window is a border window
-        WINDOW *parent_win = wgetparent(win_ptr);
-        if (parent_win) {
-            touchwin(parent_win);
-            wnoutrefresh(parent_win);
-        }
-    } else {
-        wnoutrefresh(win_ptr);
-    }
-}
-
-
-// handle arrow up and down to select next item.
-bool MenuController::handle_key(const WidgetContext &context, MenuModel &model, MenuView &view,
-                                const EventInfo &key_event) {
-    // todo we need to expand this to support choosing an item by its shortcut keys
-    // and accepting printable characters to jump to a menu item that starts with those letters, etc.
-    int key = key_event.kind == EventInfo::CHARACTER ? key_event.character : key_event.key_code;
-
-    switch (key) {
-        case KEY_DOWN:
-        case KEY_UP: {
-            int result;
-            if (key == KEY_DOWN) {
-                result = next_enabled_menu_item(model, model.selected_item);
-            } else {
-                result = prev_enabled_menu_item(model, model.selected_item);
-            }
-            if (result != -1) {
-                // new selected item. update model and draw it
-                model.selected_item = result;
-                view.draw(context, model);
-            }
-            break;
-        }
-        default:
-            return false;
-    }
-    return true;
-}
-
-bool MenuController::handle_mouse_event(const WidgetContext &context, MenuModel &model, MenuView &view,
-                                        const MEVENT &event) {
-    log_printlnf("MenuController::handle_mouse_event");
-    // todo the menu should handle up/down arrow, ESC, and enter. This controller is invoked when the
-    // popup is displayed as a context-sensitive popup menu and not when displayed from the MenuBar
-
-    return false;
-}
-
-void MenuController::focusEnter(const WidgetContext &context, MenuModel &model, MenuView &view) {
-}
-
-void MenuController::focusExit(const WidgetContext &context, MenuModel &model, MenuView &view) {
-}
-
-
-// -----------------------------------------------------------------
-//   Menubar
-// -----------------------------------------------------------------
-
-
-void MenuBarView::draw(const WidgetContext &context, const MenuBarModel &model) {
-    WindowPtr menubar = context.win;
-    WINDOW *menubar_win_ptr = context.win.get();
-    werase(menubar_win_ptr);
-
-    for (const auto &title: model.titles) {
-        wmove(menubar_win_ptr, 0, title.range.start);
-        wprintw(menubar_win_ptr, "%s", title.text.c_str());
-    }
-    if (model.highlighted_menu_index.has_value()) {
-        const size_t index = model.highlighted_menu_index.value();
-        const size_t menu_count = model.titles.size();
-        WindowPtr win = context.win;
-        WINDOW *win_ptr = win.get();
-        if (index < menu_count) {
-            wattron(win_ptr, COLOR_PAIR(CPI_MENU_BAR_HIGHLIGHT));
-            mvwprintw(
-                win_ptr,
-                0,
-                model.titles[index].range.start - 1,
-                " %s ", model.titles[index].text.c_str());
-            wattroff(win_ptr, COLOR_PAIR(CPI_MENU_BAR_HIGHLIGHT));
-        }
-    }
-
-    wnoutrefresh(menubar_win_ptr);
-}
-
-
-bool MenuBarController::handle_key(const WidgetContext &context, MenuBarModel &model, MenuBarView &view,
-                                   const EventInfo &key_event) {
-    int key = key_event.kind == EventInfo::CHARACTER ? key_event.character : key_event.key_code;
-
-    switch (key) {
-        case KEY_ESC: {
-            ScopedCursorHide hidden_cursor;
-            int menu_index = 0; // we just display the first menu when the menubar gets activated by the keyboard
-            model.highlighted_menu_index = 0;
-            int menu_id = model.menus[0].id;
-            if (popup_manager.contains_id(menu_id)) {
-                const MenuPopup &popup = popup_manager.popup_for_id(menu_id);
-                pending_result_ = activate_menubar_menu_dropdown(context, menu_index, model, popup_manager);
-            }
-            // clear  selected title
-            model.highlighted_menu_index.reset();
-            MenuBarView::draw(context, model);
-            log_printlnf("KEY_ESC handled in MenuBarController::handle_key");
-            break;
-        }
-        default:
-            return false;
-    }
-    return true;
-}
-
-bool MenuBarController::handle_mouse_event(
-                            const WidgetContext &context,
-                            MenuBarModel &model,
-                            MenuBarView &view,
-                            const MEVENT &event) {
-
-    bool handled{false};
-    // for now, we just handle clicks in the menubar.
-    if (context.bounds.contains({.x = event.x, .y = event.y})) {
-        if (event.bstate & (BUTTON1_PRESSED | BUTTON1_CLICKED)) {
-            pending_result_ = process_menubar_click(context, model, event, popup_manager);
-            handled = true;
-        }
-    }
-    return handled;
-}
-
-void MenuBarController::focusEnter(const WidgetContext &context, MenuBarModel &model, MenuBarView &view) {
-    // reset initially selected title to the first
-    model.highlighted_menu_index = 0;
-}
-
-void MenuBarController::focusExit(const WidgetContext &context, MenuBarModel &model, MenuBarView &view) {
-    // clear  selected title
-    model.highlighted_menu_index.reset();
-}
-
-
-MenuResult MenuBarController::take_result() {
-    MenuResult result = pending_result_;
-    pending_result_ = std::nullopt;
-    return result;
-}
 
 
 // -----------------------------------------------------------------
@@ -359,7 +122,7 @@ BorderedWindow create_menu_window(std::vector<MenuItemModel> &item_data, Coordin
     return BorderedWindow{main_win, sub_win};
 }
 
-bool popup_contains_pos(const MenuPopup &popup, const Coordinate pos) {
+static bool popup_contains_pos(const MenuPopup &popup, const Coordinate pos) {
     return window_bounds(popup.border_win().get()).contains(pos);
 }
 
@@ -422,25 +185,39 @@ static void blink_selected_menu_item(const WidgetContext &context, MenuPopupWidg
     init_pair(CPI_MENU_BODY_HIGHLIGHT, menu_body_highlight_fore_color_index, menu_body_highlight_back_color_index);
 }
 
-struct dropdown_state {
+
+struct DropdownState {
     int menu_index;
     int menu_id;
     MenuPopup popup;
 
-    static dropdown_state state_for_menu(int index, MenuBarModel &mb, MenuPopupManager &pm) {
-        int menu_count = static_cast<int>(mb.menus.size());
-        if (index < 0 && index >= menu_count) {
-            log_printlnf("state_for_menu: index:%d is out of bounds (0 <= i < %d", index, menu_count);
+    static DropdownState state_for_menu(int menu_index, int menu_id) {
+
+        if (! MenuPopupManager::getInstance().contains_id(menu_id)) {
+            log_printlnf("state_for_menu: no popup menu found for menu_index:%d, menu_id:%d", menu_index, menu_id);
             assert(false);
         }
-        int menu_id = mb.menus[index].id;
+        return {
+            .menu_index = menu_index,
+            .menu_id = menu_id,
+            .popup = MenuPopupManager::getInstance().popup_for_id(menu_id)
+        };
+    }
+
+    static DropdownState state_for_menu(int menu_index, MenuBarModel &mb, MenuPopupManager &pm) {
+        int menu_count = static_cast<int>(mb.menus.size());
+        if (menu_index < 0 && menu_index >= menu_count) {
+            log_printlnf("state_for_menu: index:%d is out of bounds (0 <= i < %d", menu_index, menu_count);
+            assert(false);
+        }
+        int menu_id = mb.menus[menu_index].id;
         if (!pm.contains_id(menu_id)) {
-            log_printlnf("state_for_menu: no popup menu found for menu_index:%d, menu_id:%d", index, menu_id);
+            log_printlnf("state_for_menu: no popup menu found for menu_index:%d, menu_id:%d", menu_index, menu_id);
             assert(false);
         }
 
         MenuPopup popup = pm.popup_for_id(menu_id);
-        return {.menu_index = index, .menu_id = menu_id, .popup = popup};
+        return {.menu_index = menu_index, .menu_id = menu_id, .popup = popup};
     }
 
     [[nodiscard]] WindowPtr menu_window() const {
@@ -448,20 +225,422 @@ struct dropdown_state {
     }
 };
 
-MenuResult activate_menubar_menu_dropdown(
+
+
+//// ------------------------------------------------------------
+////
+////    Menu
+////
+//// ------------------------------------------------------------
+
+// return the index of the next enabled item that follows
+// the model[start_index] item.
+static int next_enabled_menu_item(MenuModel &model, int start_index) {
+    const int count = static_cast<int>(model.items.size());
+    start_index = start_index < 0 ? -1 : start_index;
+    int i = start_index + 1;
+    while (i < count) {
+        if (!model.items[i].is_disabled) {
+            return i;
+        }
+        i++;
+    }
+    // no enabled item after start_index
+    return -1;
+}
+
+// return the index of the previous enabled item that precedes
+// the model[start_index] item.
+static int prev_enabled_menu_item(MenuModel &model, int start_index) {
+    const int count = static_cast<int>(model.items.size());
+    start_index = (start_index < 0 || start_index >= count) ? count : start_index;
+    int i = start_index - 1;
+    while (i >= 0) {
+        if (!model.items[i].is_disabled) {
+            return i;
+        }
+        i--;
+    }
+    // no enabled item before start_index
+    return -1;
+}
+
+// -----------------------------------------------------------------
+//   View
+// -----------------------------------------------------------------
+
+void MenuView::draw(const WidgetContext &context, const MenuModel &model) {
+    // we assume context.win is the subwindow to draw into. we can always get the parent border window from this if needed
+    WindowPtr win = context.win;
+    WINDOW *win_ptr = context.win.get();
+    // for now, we just draw the titles.
+    werase(win_ptr);
+    wmove(win_ptr, 0, 0);
+    constexpr chtype line_ch = L'─';
+    Bounds win_bounds = window_bounds(win_ptr);
+    int selected_index = model.selected_item;
+    int item_count = static_cast<int>(model.items.size());
+
+    for (int i = 0; i < item_count; ++i) {
+        // determine colors
+        unsigned color_pair{};
+        if (model.items[i].is_separator || model.items[i].is_disabled) {
+            color_pair = COLOR_PAIR(CPI_MENU_BODY_DISABLED);
+        } else if (i == selected_index) {
+            color_pair = COLOR_PAIR(CPI_MENU_BODY_HIGHLIGHT);
+        }
+        if (color_pair)
+            wattron(win_ptr, color_pair);
+        wmove(win_ptr, i, 0);
+        if (model.items[i].is_separator) {
+            whline(win_ptr, 0, win_bounds.size.width);
+        } else {
+            // name is left-aligned, and we pad with spaces to the end of the window so highlighted selection
+            // spans the entire window.
+            wprintw(win_ptr, "%-*s", win_bounds.size.width, model.items[i].name.c_str());
+
+            // print mnemonic right-justified.
+            wchar_t buf[32]{};
+            size_t ret = std::mbstowcs(buf, model.items[i].desc.c_str(), 31);
+            int right_pos = win_bounds.size.width - 1;
+            int num_wchars = static_cast<int>(std::wcslen(buf));
+            // print mnemonic chars from right to left
+            for (int x = num_wchars; x > 0; x--) {
+                wmove(win_ptr, i, right_pos - (num_wchars - x));
+                wprintw(win_ptr, "%lc", buf[x - 1]);
+            }
+        }
+        if (color_pair)
+            wattroff(win_ptr, color_pair);
+    }
+
+    if (is_subwin(win_ptr)) {
+        // handles case were parent window is a border window
+        WINDOW *parent_win = wgetparent(win_ptr);
+        if (parent_win) {
+            touchwin(parent_win);
+            wnoutrefresh(parent_win);
+        }
+    } else {
+        wnoutrefresh(win_ptr);
+    }
+}
+
+
+// -----------------------------------------------------------------
+//   Controller
+// -----------------------------------------------------------------
+
+
+// handle arrow up and down to select next item.
+bool MenuController::handle_key(const WidgetContext &context, MenuModel &model, MenuView &view,
+                                const EventInfo &key_event) {
+    // todo we need to expand this to support choosing an item by its shortcut keys
+    // and accepting printable characters to jump to a menu item that starts with those letters, etc.
+    int key = key_event.kind == EventInfo::CHARACTER ? key_event.character : key_event.key_code;
+
+    switch (key) {
+        case KEY_DOWN:
+        case KEY_UP: {
+            int result;
+            if (key == KEY_DOWN) {
+                result = next_enabled_menu_item(model, model.selected_item);
+            } else {
+                result = prev_enabled_menu_item(model, model.selected_item);
+            }
+            if (result != -1) {
+                // new selected item. update model and draw it
+                model.selected_item = result;
+                MenuView::draw(context, model);
+            }
+            break;
+        }
+        default:
+            return false;
+    }
+    return true;
+}
+
+bool MenuController::handle_mouse_event(const WidgetContext &context, MenuModel &model, MenuView &view,
+                                        const MEVENT &event) {
+    log_printlnf("MenuController::handle_mouse_event");
+    // todo the menu should handle up/down arrow, ESC, and enter. This controller is invoked when the
+    // popup is displayed as a context-sensitive popup menu and not when displayed from the MenuBar
+
+    return false;
+}
+
+
+void MenuController::focusEnter(const WidgetContext &context, MenuModel &model, MenuView &view) {
+}
+
+void MenuController::focusExit(const WidgetContext &context, MenuModel &model, MenuView &view) {
+}
+
+
+//// ------------------------------------------------------------
+////
+////    Menu Bar  BAR BAR BAR BAR BAR
+////
+//// ------------------------------------------------------------
+
+// enters a read loop to process interaction with the menu bar and menus.
+// Returns when a menu is dismissed
+// and returns the selected item, if any.
+static MenuResult process_menubar_click(
     const WidgetContext &menubar_context,
-    const int menu_index,
     MenuBarModel &model,
-    MenuPopupManager &pm) {
+    const MEVENT &event) {
 
-    MenuResult selected_result = std::nullopt;
-    MenuBarView::draw(menubar_context, model);
+    // saves cursor state, hides it, and restores it when this guard goes out of scope
+    ScopedCursorHide hidden_cursor;
 
-    dropdown_state state = dropdown_state::state_for_menu(menu_index, model, pm);
+    log_printlnf("You clicked in the menu bar at r:%d c:%d", event.y, event.x);
+    MenuResult result{std::nullopt};
+    bool handled = false;
+    int menu_index = menu_index_for_pos({.x = event.x, .y = event.y}, model, menubar_context.win.get());
+    MenuBarView::draw(menubar_context, model); // first draw menubar with no highlighting
+    wnoutrefresh(menubar_context.win.get());
+    if (menu_index != -1) {
+        // click in a menu bar title
+        log_printlnf("You clicked on the %s menu title at r:%d c:%d, menu_index=%d.",
+                     model.titles[menu_index].text.c_str(), event.y, event.x, menu_index);
+        const int menu_id = model.menus[menu_index].id;
+        log_printlnf("menu_id=%d", menu_id);
+        auto& popup_manager =  MenuPopupManager::getInstance();
+        if (popup_manager.contains_id(menu_id)) {
+            model.highlighted_menu_index = menu_index;
+
+            result = popup_manager.activate_menubar_popup( menubar_context, model, menu_id, menu_index,{0,0});
+        }
+
+        handled = true;
+    }
+    // todo return the result of the menu click, an action object, lambda, etc.
+    return result;
+}
+
+// -----------------------------------------------------------------
+//   View
+// -----------------------------------------------------------------
+
+
+void MenuBarView::draw(const WidgetContext &context, const MenuBarModel &model) {
+    WindowPtr menubar = context.win;
+    WINDOW *menubar_win_ptr = context.win.get();
+    werase(menubar_win_ptr);
+
+    for (const auto &title: model.titles) {
+        wmove(menubar_win_ptr, 0, title.range.start);
+        wprintw(menubar_win_ptr, "%s", title.text.c_str());
+    }
+    if (model.highlighted_menu_index.has_value()) {
+        const size_t index = model.highlighted_menu_index.value();
+        const size_t menu_count = model.titles.size();
+        WindowPtr win = context.win;
+        WINDOW *win_ptr = win.get();
+        if (index < menu_count) {
+            wattron(win_ptr, COLOR_PAIR(CPI_MENU_BAR_HIGHLIGHT));
+            mvwprintw(
+                win_ptr,
+                0,
+                model.titles[index].range.start - 1,
+                " %s ", model.titles[index].text.c_str());
+            wattroff(win_ptr, COLOR_PAIR(CPI_MENU_BAR_HIGHLIGHT));
+        }
+    }
+
+    wnoutrefresh(menubar_win_ptr);
+}
+
+
+// -----------------------------------------------------------------
+//   Controller
+// -----------------------------------------------------------------
+
+
+bool MenuBarController::handle_key(const WidgetContext &menubar_context, MenuBarModel &model, MenuBarView &view,
+                                   const EventInfo &key_event) {
+    int key = key_event.kind == EventInfo::CHARACTER ? key_event.character : key_event.key_code;
+
+    switch (key) {
+        case KEY_ESC: {
+            ScopedCursorHide hidden_cursor;
+            int menu_index = 0; // we just display the first menu when the menubar gets activated by the keyboard
+            model.highlighted_menu_index = 0;
+            int menu_id = model.menus[menu_index].id;
+
+
+            pending_result_ = MenuPopupManager::getInstance().activate_menubar_popup( menubar_context, model, menu_id, menu_index,{0,0});
+
+
+            // clear  selected title
+            model.highlighted_menu_index.reset();
+            MenuBarView::draw(menubar_context, model);
+            log_printlnf("KEY_ESC handled in MenuBarController::handle_key");
+            break;
+        }
+        default:
+            return false;
+    }
+    return true;
+}
+
+
+bool MenuBarController::handle_mouse_event(
+                            const WidgetContext &context,
+                            MenuBarModel &model,
+                            MenuBarView &view,
+                            const MEVENT &event) {
+
+    bool handled{false};
+    // for now, we just handle clicks in the menubar.
+    if (context.bounds.contains({.x = event.x, .y = event.y})) {
+        if (event.bstate & (BUTTON1_PRESSED | BUTTON1_CLICKED)) {
+            pending_result_ = process_menubar_click(context, model, event );
+            handled = true;
+        }
+    }
+    return handled;
+}
+
+
+void MenuBarController::focusEnter(const WidgetContext &context, MenuBarModel &model, MenuBarView &view) {
+    // reset initially selected title to the first
+    model.highlighted_menu_index = 0;
+}
+
+
+void MenuBarController::focusExit(const WidgetContext &context, MenuBarModel &model, MenuBarView &view) {
+    // clear  selected title
+    model.highlighted_menu_index.reset();
+}
+
+
+MenuResult MenuBarController::take_result() {
+    MenuResult result = pending_result_;
+    pending_result_ = std::nullopt;
+    return result;
+}
+
+
+
+//// ------------------------------------------------------------
+////
+////    MenuPopup
+////
+//// ------------------------------------------------------------
+
+
+void MenuPopup::show( PANEL* target_panel, Coord pos) {
+    MenuView::draw( make_context(), model);
+    // Bring the panel to the top and draw it
+    show_panel(target_panel);
+    top_panel(target_panel);
+    update_panels();
+    doupdate();
+}
+
+void MenuPopup::hide() {};
+void MenuPopup::handle_input(int key) {};
+
+[[nodiscard]] Coord MenuPopup::origin() const {
+    return origin_;
+}
+
+[[nodiscard]] WindowPtr MenuPopup::border_win() const {
+    return bordered_window_.border;
+}
+
+[[nodiscard]] Bounds MenuPopup::border_bounds() const {
+    return window_bounds(border_win().get());
+}
+
+[[nodiscard]] WindowPtr MenuPopup::content_win() const {
+    return bordered_window_.content;
+}
+
+[[nodiscard]] Bounds MenuPopup::content_bounds() const {
+    return window_bounds(content_win().get());
+}
+
+[[nodiscard]] WidgetContext MenuPopup::make_context() const {
+    return { .bounds = content_bounds(), .win = content_win(), .is_focused = false, .state = getState()};
+}
+
+
+
+
+
+//// ------------------------------------------------------------
+////
+////    MenuPopupManager
+////
+//// ------------------------------------------------------------
+
+
+
+void MenuPopupManager::add_popup(int id, MenuPopup popup) {
+    popup_menus.emplace(id, popup);
+}
+
+MenuPopup MenuPopupManager::popup_for_id(int menu_id) {
+    return popup_menus.at(menu_id);
+}
+
+[[nodiscard]] bool MenuPopupManager::contains_id(const int menu_id) const {
+    return popup_menus.contains(menu_id);
+}
+
+MenuResult MenuPopupManager::activate_menubar_popup(
+    const WidgetContext &menubar_context,
+    MenuBarModel& model,
+    int menu_id,
+    int menu_index,
+    Coordinate pos) {
+
+    if ( !contains_id(menu_id) ) {
+        return std::nullopt;
+    }
+
+    MenuResult selected_result{std::nullopt};
+    MenuBarView::draw(menubar_context, model); // draws with selected menu title highlighted
+
+    MenuPopup popup = popup_for_id(menu_id);
 
     // create a panel for displaying the menu on top of existing Layouts
-    PANEL *target_panel = new_panel(state.menu_window().get());
-    state.popup.show( target_panel, menubar_context.bounds.position);
+    PANEL *target_panel = new_panel(popup.border_win().get());
+    popup.show( target_panel, menubar_context.bounds.position); // shows initial popup menu
+
+    DropdownState state = DropdownState{menu_index, menu_id, popup};
+
+    // enter the menubar modal event loop, blocks until user selects item or dismisses menu
+    selected_result = modal_menubar_event_loop(menubar_context, model, state, target_panel);
+
+    // -----------------------------------------------------------------
+    //   cleanup
+    // -----------------------------------------------------------------
+
+    // 6. Tear down the modal view and restore the background perfectly
+    hide_panel(target_panel);
+    model.highlighted_menu_index.reset();
+    MenuBarView::draw(menubar_context, model);
+
+    update_panels();
+    doupdate();
+
+    del_panel(target_panel);
+
+    return selected_result;
+}
+
+MenuResult MenuPopupManager::modal_menubar_event_loop(
+    const WidgetContext &menubar_context,
+    MenuBarModel& model,
+    DropdownState state,
+    PANEL *target_panel) {
+
+    MenuResult selected_result{std::nullopt};
 
     bool in_menu = true;
     int menu_count = static_cast<int>(model.menus.size());
@@ -481,69 +660,75 @@ MenuResult activate_menubar_menu_dropdown(
         if (event.isCtrlChar() or event.isKeyCode() ) {
             int menu_ch = event.kind == EventInfo::CHARACTER ? event.character : event.key_code;
             switch (menu_ch) {
-                        case KEY_RESIZE: {
-                            in_menu = false;
-                            ungetch(menu_ch);
-                            break;
-                        }
+                case KEY_RESIZE: {
+                    in_menu = false;
+                    ungetch(menu_ch);
+                    break;
+                }
 
-                        case KEY_UP:
-                        case KEY_DOWN: {
-                            // Bounds win_bounds = window_bounds(state.popup.content_win().get());
-                            // WidgetContext menu_context{. bounds = win_bounds, .win = state.popup.content_win()};
-                            state.popup.handle_key(state.popup.make_context(), event);
-                            break;
-                        }
-
-
-                        case '\n': {
-                            // Enter key
-                            int curr_item_index = state.popup.model.selected_item;
-                            if (curr_item_index != -1) {
-                                // Bounds win_bounds = window_bounds(state.popup.content_win().get());
-                                // WidgetContext menu_context{. bounds = win_bounds, .win = state.popup.content_win()};
-                                // (Optional) Store selection details or trigger a callback here
-                                log_printlnf("menu item #%d selected: %s",
-                                             curr_item_index, state.popup.model.items[curr_item_index].name.c_str());
-                                blink_selected_menu_item(state.popup.make_context(), state.popup);
-                                selected_result = {
-                                    .menu_id = state.popup.model.id,
-                                    .item_index = curr_item_index,
-                                    .action_id = state.popup.model.items[curr_item_index].action_id,
-                                    .item_name = state.popup.model.items[curr_item_index].name
-                                };
-                            }
-                            in_menu = false;
-                        }
-                        break;
-
-                        case KEY_ESC: {
-                            in_menu = false;
-                            break;
-                        }
+                case KEY_UP:
+                case KEY_DOWN: {
+                    // Bounds win_bounds = window_bounds(state.popup.content_win().get());
+                    // WidgetContext menu_context{. bounds = win_bounds, .win = state.popup.content_win()};
+                    state.popup.handle_key(state.popup.make_context(), event);
+                    break;
+                }
 
 
-                        case KEY_LEFT:
-                        case KEY_RIGHT: {
-                            // display next/previous menu, loop around at the ends
-                            hide_panel(target_panel);
-                            update_panels();
-                            doupdate();
-                            int step = menu_ch == KEY_LEFT ? -1 : 1;
-                            int new_menu_index = (state.menu_index + menu_count + step) % menu_count;
-                            model.highlighted_menu_index = new_menu_index;
-                            state = dropdown_state::state_for_menu(new_menu_index, model, pm);
-                            replace_panel(target_panel, state.menu_window().get());
+                case '\n': {
+                    // Enter key
+                    int curr_item_index = state.popup.model.selected_item;
+                    if (curr_item_index != -1) {
+                        // Bounds win_bounds = window_bounds(state.popup.content_win().get());
+                        // WidgetContext menu_context{. bounds = win_bounds, .win = state.popup.content_win()};
+                        // (Optional) Store selection details or trigger a callback here
+                        log_printlnf("menu item #%d selected: %s",
+                                     curr_item_index, state.popup.model.items[curr_item_index].name.c_str());
+                        blink_selected_menu_item(state.popup.make_context(), state.popup);
+                        selected_result = {
+                            .menu_id = state.popup.model.id,
+                            .item_index = curr_item_index,
+                            .action_id = state.popup.model.items[curr_item_index].action_id,
+                            .item_name = state.popup.model.items[curr_item_index].name
+                        };
+                    }
+                    in_menu = false;
+                }
+                break;
 
-                            // highlight_menubar_title(menubar_context, model, state.menu_index );
-                            MenuBarView::draw(menubar_context, model);
+                case KEY_ESC: {
+                    in_menu = false;
+                    break;
+                }
 
-                            state.popup.show( target_panel, menubar_context.bounds.position);
 
-                            break;
-                        }
+                case KEY_LEFT:
+                case KEY_RIGHT: {
+                    // display next/previous menu, loop around at the ends
+                    hide_panel(target_panel);
+                    update_panels();
+                    doupdate();
+                    int step = menu_ch == KEY_LEFT ? -1 : 1;
+                    int new_menu_index = (state.menu_index + menu_count + step) % menu_count;
+                    model.highlighted_menu_index = new_menu_index;
+                    int menu_id = model.menus[new_menu_index].id;
+                    state = DropdownState::state_for_menu(new_menu_index, menu_id);
+                    replace_panel(target_panel, state.menu_window().get());
 
-                    } // switch(menu_ch) {
+                    // highlight_menubar_title(menubar_context, model, state.menu_index );
+                    MenuBarView::draw(menubar_context, model);
+
+                    state.popup.show( target_panel, menubar_context.bounds.position);
+
+                    break;
+                }
+                default: {
+                    log_printlnf("modal_menubar_event_loop: unhandled event: %s", event.repr().c_str());
+                    break;
+                }
+
+
+            } // switch(menu_ch) {
         } else if ( event.isMouse() ) {
             MEVENT mevent = event.m_event;
 
@@ -607,7 +792,7 @@ MenuResult activate_menubar_menu_dropdown(
                         update_panels();
                         doupdate();
 
-                        state = dropdown_state::state_for_menu(clicked_menu_index, model, pm);
+                        state = DropdownState::state_for_menu(clicked_menu_index, model, *this);
                         // highlight_menubar_title(menubar_context, model, clicked_menu_index);
                         model.highlighted_menu_index = clicked_menu_index;
                         MenuBarView::draw(menubar_context, model);
@@ -623,7 +808,8 @@ MenuResult activate_menubar_menu_dropdown(
             // in the future we can use this to jump to the first menu item that starts with that character
         } else {
             // unknown
-            log_printlnf("activate_menubar_menu_dropdown : unknown event kind: %s", event.repr().c_str());
+            log_printlnf("MenuPopupManager::modal_menubar_event_loop : unknown event kind: %s",
+                    event.repr().c_str());
         }
 
 
@@ -632,55 +818,9 @@ MenuResult activate_menubar_menu_dropdown(
         doupdate();
     } // while(in_menu) {
 
-    // 6. Tear down the modal view and restore the background perfectly
-    hide_panel(target_panel);
-    // highlight_menubar_title(menubar_context, model, -1); // remove any highlighted title
-    model.highlighted_menu_index.reset();
-    MenuBarView::draw(menubar_context, model);
-
-    update_panels();
-    doupdate();
-
-    del_panel(target_panel);
-
     return selected_result;
 }
 
+void MenuPopupManager::activate_popup(int id, Coord pos) {}
 
-// enters a read loop to process interaction with the menu bar and menus.
-// Returns when a menu is dismissed
-// and returns the selected item, if any.
-MenuResult process_menubar_click(
-    const WidgetContext &context,
-    MenuBarModel &model,
-    const MEVENT &event,
-    MenuPopupManager &pm) {
-
-    // saves cursor state, hides it, and restores it when this guard goes out of scope
-    ScopedCursorHide hidden_cursor;
-
-    log_printlnf("You clicked in the menu bar at r:%d c:%d", event.y, event.x);
-    MenuResult result{std::nullopt};
-    bool handled = false;
-    int menu_index = menu_index_for_pos({.x = event.x, .y = event.y}, model, context.win.get());
-    MenuBarView::draw(context, model); // first draw menubar with no highlighting
-    wnoutrefresh(context.win.get());
-    if (menu_index != -1) {
-        // click in a menu bar title
-        log_printlnf("You clicked on the %s menu title at r:%d c:%d, menu_index=%d.",
-                     model.titles[menu_index].text.c_str(), event.y, event.x, menu_index);
-        const int menu_id = model.menus[menu_index].id;
-        log_printlnf("menu_id=%d", menu_id);
-
-        if (pm.contains_id(menu_id)) {
-            const MenuPopup &popup = pm.popup_for_id(menu_id);
-            model.highlighted_menu_index = menu_index;
-            result = activate_menubar_menu_dropdown(context, menu_index, model, pm);
-        }
-
-        handled = true;
-    }
-    // todo return the result of the menu click, an action object, lambda, etc.
-    return result;
-}
 } // namespace mazes_n_things
