@@ -31,7 +31,70 @@
 #include <random>
 #include <stdexcept>
 
+#include "keys.h"
+
 namespace mazes_n_things {
+
+
+
+EventInfo::EventInfo( int wget_wch_result,  wint_t ch ) {
+    if (wget_wch_result == OK) {
+        kind = EventInfo::CHARACTER;
+        character = ch;
+        if (ch < 0x20 or ch == KEY_DELETE) {
+            is_ctrl = true;
+        }
+    } else if (wget_wch_result == KEY_CODE_YES) {
+        if (ch == KEY_MOUSE) {
+            MEVENT mevent;
+            if (getmouse(&mevent) == OK) {
+                kind = EventInfo::MOUSE;
+                m_event = mevent;
+            } else {
+                log_printlnf("EventInfo::EventInfo() : getmouse() failed");
+            }
+        } else {
+            kind = EventInfo::KEYCODE;
+            key_code = ch;
+        }
+    } else if ( wget_wch_result == ERR ) {
+        kind = ERROR;
+        character = 0;
+    }
+}
+
+EventInfo::EventInfo( wint_t *ch ) : kind{ UNDEFINED }, undef_seq{} {
+    int i = 0;
+    while ( *ch and i < 32 ) {
+        undef_seq[i++] = *ch++;
+    }
+}
+
+EventInfo EventInfo::nextEvent(WINDOW *win_ptr) {
+    wint_t ch;
+    int ret = wget_wch(win_ptr, &ch);
+    if (ret == ERR) {
+        return EventInfo{ERR, 0};
+    }
+    if ( ret == OK && ch == 27) {
+        wint_t buf[32]{};
+        buf[0] = KEY_ESC;
+        int char_count = drain_event_buffer(win_ptr, &buf[1]);
+        if (char_count == 0 ) {
+            return EventInfo{ret, ch};
+        }
+        // undefined key sequence
+        return EventInfo{ buf };
+    }
+    return EventInfo{ret, ch};
+
+    // Some terminals encode Shift+Option+Arrow as ESC followed by
+    // the ncurses key code (for example KEY_LEFT == 0x0104), not
+    // as one byte escape sequence that define_key() can match.
+    // In general, if we get an ESC character immediately followed by
+    // other characters, ncurses is returning an unmapped sequence.
+    // so we will collect these characters and report them as not defined.
+}
 
 // -----------------------------------------------------------------
 //      mouse handling
@@ -381,9 +444,6 @@ void disable_rep() {
     }
 }
 
-// todo these are placeholder numbers for now
-constexpr int KEY_PASTE_START = 0x1003;
-constexpr int KEY_PASTE_END   = 0x1004;
 
 void enable_bracketed_paste() {
     // Tell the terminal emulator to bracket pastes with \033[200~ and \033[201~
@@ -446,11 +506,40 @@ Bounds window_bounds( const WINDOW * win) {
     };
 }
 
+// calls wresize but checks result and logs errors
+int wresize_s(WINDOW * win, int new_rows, int new_cols, const char * msg) {
+    int result = wresize( win, new_rows, new_cols);
+    if (result == ERR) {
+        log_printlnf("errno? %d", errno);
+        log_printlnf("%s: wresize ERR: wresize( %p, %d, %d )", msg, (void*)win, new_rows, new_cols);
+    }
+    return result;
+}
+
+// calls mvwin but checks result and logs errors
+int mvwin_s(WINDOW * win, int new_y, int new_x, const char * msg) {
+    int result = mvwin( win, new_y, new_x );
+    if (result == ERR) {
+        log_printlnf("%s: mvwin ERR: mvwin( %p, %d, %d )", msg, (void*)win, new_y, new_x);
+    }
+    return result;
+}
+
+// calls mvderwin but checks result and logs errors
+int mvderwin_s(WINDOW * win, int new_y, int new_x, const char * msg) {
+    int result = mvderwin( win, new_y, new_x );
+    if (result == ERR) {
+        log_printlnf("%s: mvderwin ERR: mvderwin( %p, %d, %d )", msg, (void*)win, new_y, new_x);
+    }
+    return result;
+}
+
+
 
 // Consumes and discards any pending characters in the ncurses event buffer.
 // If out_buff is not nullptr, the discarded chars will be written to the argument buffer, which must
 // have sufficient size. 10 elements should be good enough?
-void drain_event_buffer(WINDOW *win, wint_t * out_buff) {
+int drain_event_buffer(WINDOW *win, wint_t * out_buff) {
     // 1. Capture the existing timeout configuration
     int old_delay = wgetdelay(win);
 
@@ -471,6 +560,7 @@ void drain_event_buffer(WINDOW *win, wint_t * out_buff) {
 
     // 3. Restore the original timeout configuration
     wtimeout(win, old_delay);
+    return char_count;
 }
 
 } // namespace mazes_n_things

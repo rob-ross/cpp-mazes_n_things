@@ -9,8 +9,13 @@
 #ifndef MAZES_N_THINGS_NCUTILS_H
 #define MAZES_N_THINGS_NCUTILS_H
 
+#include <format>
+
 #include "ncurses_compat.h"
 #include <string>
+
+#include <climits>
+#include <cwchar>
 
 namespace mazes_n_things {
 
@@ -79,11 +84,35 @@ struct Span {
 struct Coordinate {
     int x{};
     int y{};
+
+    [[nodiscard]] std::string repr() const {
+        return std::format(
+            "Coordinate{{ .x={}, .y={} }}", x, y
+        );
+    }
+
+    [[nodiscard]] std::string toString() const {
+        return std::format(
+            "x:{}, y:{}", x, y
+        );
+    }
 };
 
 struct Extent {
     int width{};
     int height{};
+
+    [[nodiscard]] std::string repr() const {
+        return std::format(
+            "Extent{{ .width={}, .height={} }}", width, height
+        );
+    }
+
+    [[nodiscard]] std::string toString() const {
+        return std::format(
+            "width:{}, height:{}", width, height
+        );
+    }
 };
 
 struct Bounds {
@@ -96,6 +125,20 @@ struct Bounds {
             pos.x < ( position.x + size.width) && pos.y < (position.y + size.height)
         );
     }
+
+    [[nodiscard]] std::string repr() const {
+        return std::format(
+            "Bounds{{ {}, {} }}",
+            position.toString(),
+            size.toString()
+        );
+    }
+
+    [[nodiscard]] std::string toString() const {
+        return std::format(
+            "x:{}, y:{}, width:{}, height:{}", position.x, position.y, size.width, size.height
+        );
+    }
 };
 
 struct TextRange {
@@ -103,6 +146,163 @@ struct TextRange {
     ClosedRange range{};
 };
 
+/**
+ * Temporarily hides the cursor and restores it when this guard goes out of scope
+ *
+ * Example:
+ *      void some_modal_operation() {
+            ScopedCursorHide hidden_cursor;
+
+           // Perform any number of drawing operations.
+           // Display menus, dialogs, etc.
+           // Process keyboard and mouse input.
+
+        } // Cursor position and visibility automatically restored.
+ */
+class ScopedCursorHide {
+    int saved_y_{};
+    int saved_x_{};
+    int saved_visibility_{ERR};
+
+public:
+    ScopedCursorHide() {
+        getsyx(saved_y_, saved_x_);
+        saved_visibility_ = curs_set(0);
+    }
+
+    ~ScopedCursorHide() {
+        setsyx(saved_y_, saved_x_);
+        doupdate();
+
+        if (saved_visibility_ != ERR) {
+            curs_set(saved_visibility_);
+        }
+    }
+
+    ScopedCursorHide(const ScopedCursorHide&) = delete;
+    ScopedCursorHide& operator=(const ScopedCursorHide&) = delete;
+};
+
+inline std::string to_utf8(wint_t character) {
+    std::mbstate_t state{};
+    char buffer[MB_LEN_MAX];
+
+    const auto len = std::wcrtomb(
+        buffer, static_cast<wchar_t>(character), &state);
+
+    if (len == static_cast<std::size_t>(-1))
+        return "\uFFFD";  // Unicode replacement character
+
+    return std::string(buffer, len);
+}
+
+struct EventInfo {
+    enum Kind {
+        ERROR = ERR, NONE = 0, CHARACTER, KEYCODE, MOUSE, UNDEFINED
+    };
+
+    Kind kind{NONE};
+    bool is_ctrl{};  // ctrl key or ctrl+ASCII combination, e.g., tab, ctrl-Q.
+
+    union  {
+        wint_t   character;
+        int      key_code;
+        MEVENT   m_event;
+        wint_t   undef_seq[32];
+    };
+
+    // This must be created immediately after calling
+    // `int result = wget_wch(window, &ch_)`
+    //  use `EventInfo event{result, ch};`
+    EventInfo( int wget_wch_result,  wint_t ch ) ;
+
+    EventInfo( wint_t *ch );
+
+    static EventInfo nextEvent(WINDOW *win_ptr);
+
+    [[nodiscard]] bool isKeyCode() const {
+        return kind == KEYCODE;
+    }
+
+    [[nodiscard]] bool isCharacter() const {
+        return kind == CHARACTER;
+    }
+
+    [[nodiscard]] bool isCtrlChar() const {
+        return kind == CHARACTER and is_ctrl;
+    }
+
+    [[nodiscard]] bool isMouse() const {
+        return kind == MOUSE;
+    }
+
+    [[nodiscard]] bool isErr() const {
+        return kind == ERROR;
+    }
+
+    [[nodiscard]] bool isUndefined() const {
+        return kind == UNDEFINED;
+    }
+
+
+    [[nodiscard]] const char * kind_name() const {
+        switch (kind) {
+            case CHARACTER:
+                return "CHARACTER";
+            case KEYCODE:
+                return "KEYCODE";
+            case MOUSE:
+                return "MOUSE";
+            case ERROR:
+                return "ERROR";
+            case UNDEFINED:
+                return "UNDEFINED";
+            case NONE:
+            default:
+                return "NONE";
+        }
+    }
+
+    [[nodiscard]] std::string repr() const {
+        std::string str;
+        switch (kind) {
+            case CHARACTER:
+                str = std::format(
+                    "EventInfo{{ .kind={0}, .is_ctrl={1}, wchar: '{2}' oct:{3:#o} U+{3:04X} dec:{3:d}  }}",
+                                kind_name(), is_ctrl, to_utf8(character) , character  );
+                break;
+            case KEYCODE:
+                str = std::format(
+                    "EventInfo{{ .kind={0}, .is_ctrl={1}, .key_code: oct:{2:#o} 0x{2:04X} dec:{2:d} }}",
+                        kind_name(), is_ctrl, key_code );
+                break;
+            case MOUSE:
+                str = std::format(
+                    "EventInfo{{ .kind={}, .x={}, .y={}, .bstate=0x{:04X} }}",
+                        kind_name(), m_event.x, m_event.y, m_event.bstate );
+                break;
+            case UNDEFINED: {
+                str = "EventInfo{ .kind=UNDEFINED";
+                const wint_t *ptr = undef_seq;
+                while ( *ptr ) {
+                    str += std::format(
+                    ", {0:#o}|0x{0:04X}", *ptr++ );
+                }
+                break;
+            }
+            case ERROR:
+                str = std::format(
+                    "EventInfo{{ .kind=ERROR }}" );
+                break;
+            case NONE:
+            default:
+                str = std::format(
+                    "EventInfo{{ .kind=NONE, .key_code: oct:{0:#o} 0x{0:04X} dec:{0:d} }}", key_code );
+                break;
+        }
+        return str;
+    }
+};
 
 
 // -----------------------------------------------------------------
@@ -176,10 +376,16 @@ bool in_range(int value, ClosedRange range);
 int random_int(int min_inclusive, int max_inclusive);
 Bounds window_bounds( const WINDOW * win);
 
+// calls wresize but checks result and logs errors
+int wresize_s(WINDOW * win, int new_rows, int new_cols, const char * msg = "");
+// calls mvwin but checks result and logs errors
+int mvwin_s(WINDOW * win, int new_y, int new_x, const char * msg = "");
+int mvderwin_s(WINDOW * win, int new_y, int new_x, const char * msg = "");
+
 // Consumes and discards any pending characters arriving in rapid succession after an ESC.
 // If out_buff is not nullptr, the discarded chars will be written to the buffer, which must
 // have sufficient size. 10 elements should be good enough?
-void drain_event_buffer(WINDOW *win, wint_t * out_buff);
+int drain_event_buffer(WINDOW *win, wint_t * out_buff);
 
 } //namespace mazes_n_things
 #endif //MAZES_N_THINGS_NCUTILS_H

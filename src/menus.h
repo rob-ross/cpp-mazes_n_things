@@ -13,6 +13,7 @@
 #include <menu.h>
 #include <panel.h>
 
+#include <utility>
 #include <vector>
 #include <string>
 #include <unordered_map>
@@ -34,8 +35,7 @@ class MenuPopup;
 struct WidgetContext;
 
 // todo should this be a member function of MenuPopupManager?
-MENU * create_menu(const std::vector<MenuItemModel> &item_data, Coordinate origin);
-WINDOW * create_menu_window(  std::vector<MenuItemModel> &item_data, Coordinate origin);
+BorderedWindow create_menu_window(  std::vector<MenuItemModel> &item_data, Coordinate origin);
 
 
 // -----------------------------------------------------------------
@@ -71,13 +71,15 @@ struct MenuModel {
 
 
 struct MenuView {
-    void draw( const WidgetContext& context, const MenuModel& model ) ;
+    static void draw( const WidgetContext& context, const MenuModel& model ) ;
 };
 
 struct MenuController {
 
-    bool handle_key( const WidgetContext& context, MenuModel& model, MenuView& view,   int key);
+    static bool handle_key(const WidgetContext& context, MenuModel& model, MenuView& view, const EventInfo &key_event);
     bool handle_mouse_event( const WidgetContext& context, MenuModel& model,  MenuView& view, const MEVENT &event ) ;
+    static void focusEnter(const WidgetContext &context, MenuModel &model, MenuView &view);
+    static void focusExit(const WidgetContext &context, MenuModel &model, MenuView &view);
 
 };
 
@@ -91,10 +93,21 @@ using MenuPopupWidget = Widget<MenuModel, MenuView, MenuController>;
 
 
 struct MenuBarModel {
-    std::vector<TextRange> titles{};
-    // todo this might need to be vector<MenuModel&>
-    std::vector<MenuModel>  menus{};
-    int             selected_menu{};
+    std::vector<TextRange>     titles{};
+    std::vector<MenuModel>     menus{};
+    std::optional<std::size_t> highlighted_menu_index{};
+
+    void selectNextTitle() {
+        size_t index = highlighted_menu_index.value_or( -1);
+        index = (index + 1 ) % titles.size();
+        highlighted_menu_index = index;
+    }
+
+    void selectPrevTitle() {
+        size_t index = highlighted_menu_index.value_or( 1);
+        index = (index + titles.size() -  1 ) % titles.size();
+        highlighted_menu_index = index;
+    }
 };
 
 struct MenuBarView {
@@ -113,13 +126,16 @@ using MenuResult = std::optional<MenuSelection>;
 struct MenuBarController {
     explicit MenuBarController(MenuPopupManager& pm) : popup_manager{pm} {}
 
-    bool handle_key(const WidgetContext &context, MenuBarModel &model, MenuBarView &view, int key);
+    bool handle_key(const WidgetContext &context, MenuBarModel &model, MenuBarView &view, const EventInfo &key_event);
     bool handle_mouse_event( const WidgetContext& context, MenuBarModel& model, MenuBarView& view, const MEVENT &event ) ;
+    static void focusEnter(const WidgetContext &context, MenuBarModel &model, MenuBarView &view);
+    static void focusExit(const WidgetContext &context, MenuBarModel &model, MenuBarView &view);
     MenuResult take_result();
 
 private:
     MenuPopupManager& popup_manager;
     MenuResult pending_result_;
+    std::size_t last_focused_region_index{}; // so we can change focus back after selecting a menu item
 };
 
 using MenuBarWidget = Widget<MenuBarModel, MenuBarView, MenuBarController>;
@@ -134,8 +150,23 @@ using MenuBarWidget = Widget<MenuBarModel, MenuBarView, MenuBarController>;
 
 class MenuPopup : public MenuPopupWidget {
 public:
-    MenuPopup(const MenuModel &model_, const MenuView &view_, const MenuController &controller_, WINDOW * menu_sub_win,   Coordinate origin)
-        : Widget(model_,view_, controller_ ,WT_MENU), menu_sub_win_{menu_sub_win}, origin_{origin} {}
+    MenuPopup(
+        const MenuModel &model_,
+        const MenuView &view_,
+        const MenuController &controller_,
+        BorderedWindow bwin,
+        Coordinate origin )
+        : Widget(
+            model_, view_, controller_ ,WT_MENU),
+            bordered_window_{std::move(bwin)},
+            origin_{origin} {
+
+        // From the user perspective a popup menu has focus when it's active, but these are temporary overlays.
+        // Popups are modal and run their own event loop while active, so events aren't propagated up
+        // to the Region or Layout. Thus, the framework does not consider a popup menu to be "focused"  when active.
+        MenuPopupWidget::setFocusable(false);
+        MenuPopupWidget::setEditable(false);
+    }
 
 
     ~MenuPopup() override {
@@ -155,7 +186,8 @@ public:
 
 
     void show( PANEL* target_panel, Coordinate pos = { .x = 0, .y = 0 }) {
-        view.draw( { window_bounds(menu_sub_win_), menu_sub_win_}, model);
+        MenuView::draw( make_context(), model);
+
         // Bring the panel to the top and draw it
         show_panel(target_panel);
         top_panel(target_panel);
@@ -169,16 +201,32 @@ public:
         return origin_;
     }
 
-    [[nodiscard]] WINDOW * window() const {
-        return wgetparent(menu_sub_win_) ? wgetparent(menu_sub_win_) : menu_sub_win_;
+    [[nodiscard]] WindowPtr border_win() const {
+        return bordered_window_.border;
     }
 
-    [[nodiscard]] WINDOW * subwindow() const {
-        return menu_sub_win_;
+    [[nodiscard]] Bounds border_bounds() const {
+        return window_bounds(border_win().get());
+    }
+
+    [[nodiscard]] WindowPtr content_win() const {
+        return bordered_window_.content;
+    }
+
+    [[nodiscard]] Bounds content_bounds() const {
+        return window_bounds(content_win().get());
+    }
+
+    [[nodiscard]] WidgetContext make_context() const {
+        // todo I refactored WidgetContext to include view property state. keep an eye out for bugs related to
+        // using the border bounds vs content bounds.
+        // return { .bounds = bounds(), .win = bwin_.content, .is_focused = is_focused_, .state = widget_->getState()};
+        return { .bounds = content_bounds(), .win = content_win(), .is_focused = false, .state = getState()};
     }
 
 private:
-    WINDOW*   menu_sub_win_;
+    BorderedWindow bordered_window_;
+    // WINDOW*   menu_sub_win_;
     Coordinate origin_;
 
 };

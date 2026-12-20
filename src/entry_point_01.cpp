@@ -4,6 +4,8 @@
 //
 //  Copyright (c) 2026.  All rights reserved.
 
+#include <cassert>
+
 #include "ncurses_compat.h"
 #include <panel.h>
 
@@ -16,6 +18,7 @@
 #include "menus.h"
 #include "widget.h"
 #include "action.h"
+#include "text_input.h"
 
 namespace mazes_n_things {
 struct TextRange;
@@ -32,7 +35,8 @@ struct GlobalState {
     MenuPopupManager popup_manager;
 };
 
-constexpr int MENUBAR_HEIGHT = 1; // 1 row tall. width is screen width.
+constexpr int MENUBAR_HEIGHT = 1; // no border
+// constexpr int MENUBAR_CONTENT_HEIGHT = 1;
 constexpr int STATUS_REGION_HEIGHT = 3; // height is 2 but we need 1 row for border
 
 
@@ -55,6 +59,9 @@ void init_app_colors() {
     init_pair(CPI_MENU_BODY, COLOR_WHITE, COLOR_DARKER_GREY);
     init_pair(CPI_MENU_BODY_HIGHLIGHT, COLOR_LIGHTER_GREY, COLOR_GREY);
     init_pair(CPI_MENU_BODY_DISABLED, COLOR_GREY , COLOR_DARKER_GREY);
+
+    // border outline
+    init_pair(CPI_REGION_BORDER, COLOR_WHITE, COLOR_DARK_GREY);
 }
 
 
@@ -184,73 +191,114 @@ MenuBarModel create_menubar_model() {
 std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
     int rows, cols;
     getmaxyx(stdscr, rows, cols);
-    WindowPtr root_win{newwin(rows, cols, 0, 0)}; // full screen window (same size as terminal window)
-    WINDOW* root_window = root_win.get();
-    keypad(root_window, true);
-    WindowPtr menubar_win{derwin(root_window, 1, cols, 0, 0)};
-    keypad(menubar_win.get(), true);
-    wbkgd(menubar_win.get(), COLOR_PAIR(CPI_MENU_BAR)); // set background for the menubar window
 
+    WindowPtr root_window{ newwin(rows, cols, 0, 0), DEL_WIN};
+    WINDOW * const root_win_ptr = root_window.get();
+
+    keypad(root_win_ptr, true);
+    // menubar has no border but the Region still needs a value for it.
+    WindowPtr menubar_win_border{nullptr, DEL_WIN};
+
+    WindowPtr menubar_win_content{derwin(root_win_ptr, 1, cols, 0, 0), DEL_WIN };
+
+    WINDOW * menubar_win_content_ptr{menubar_win_content.get()};
+
+    keypad(menubar_win_content_ptr, true);
+    keypad(menubar_win_border.get(), true);
+
+    wbkgd(menubar_win_content_ptr, COLOR_PAIR(CPI_MENU_BAR));
+    wbkgd(menubar_win_border.get(), COLOR_PAIR(CPI_REGION_BORDER)); // set background for the menubar window
 
     MenuBarModel mbm = create_menubar_model();
     MenuBarView  mbv{ };
     MenuBarController mbc{gstate.popup_manager};
 
-    const int menu_bar_beg_y = getbegy(menubar_win.get());
+    const int menu_bar_beg_y = getbegy(menubar_win_content_ptr);
 
     // create a ncurses WINDOW* for each MenuModel in the menubar
     for (size_t i{}; i < mbm.menus.size(); i++ ) {
         // display origin of menubar popup menus is one col to the left of the menu title and one row down
         Coordinate menu_origin{ .x= mbm.titles[i].range.start - 1, .y = menu_bar_beg_y + 1 };
-        // MENU * menu = create_menu( mbm.menus[i].items, menu_origin );
-        WINDOW * menu_window = create_menu_window(mbm.menus[i].items, menu_origin);
+        BorderedWindow bwin = create_menu_window(mbm.menus[i].items, menu_origin);
         MenuView mv{};
         MenuController mc{};
         // register the new menu with the MenuPopupManager
-        gstate.popup_manager.add_popup( mbm.menus[i].id, { mbm.menus[i], mv, mc, menu_window,  menu_origin} );
+        gstate.popup_manager.add_popup( mbm.menus[i].id, { mbm.menus[i], mv, mc, bwin,  menu_origin} );
     }
 
-    auto mb_widget = std::make_unique<MenuBarWidget>(mbm, mbv, mbc, WT_MENUBAR);
+    std::shared_ptr<MenuBarWidget> mb_widget = std::make_shared<MenuBarWidget>( mbm, mbv, mbc, WT_MENUBAR );
+
 
     auto layout = std::make_shared<Layout>();
-    layout->root_window = std::move(root_win);
+    layout->root_window = root_window;
     // Wrap it! This registers it with the panel layout engine
-    PANEL *main_panel = new_panel(layout->root_window.get());
+    // currently, we only use two panels in the app, the one here, and one we create for every popup display.
+    PANEL *main_panel = new_panel( root_win_ptr );
 
     set_panel_userptr(main_panel, "entry_point_01_layout_panel");
 
-    Bounds menubar_bounds = window_bounds(menubar_win.get());
     layout->regions.emplace_back(
-        std::move(menubar_win),
-        std::move(mb_widget),
+         BorderedWindow{menubar_win_border, menubar_win_content },
+        mb_widget,
         layout,
-        menubar_bounds,
-        "menubar"
+        "menubar",
+        Region::nextID()
     );
+    assert(layout->regions.front().content_win() != nullptr && "content_win() returns nullptr");
+    layout->regions.front().setFocusable(false);
 
     // add a center region
     int centerw_height = rows - MENUBAR_HEIGHT - STATUS_REGION_HEIGHT;
     int centerw_y = MENUBAR_HEIGHT;
 
-    WindowPtr center_win{derwin(root_window, centerw_height, cols, centerw_y, 0)};
-    wbkgd(center_win.get(),COLOR_PAIR(CPI_MAIN_WIN) + '.');
-    wattrset(center_win.get(), COLOR_PAIR(CPI_MAIN_WIN) );
-    mvwprintw(center_win.get(), 0,0, "This is some sample text.\nType any key to continue...");
+    WindowPtr center_win_border{derwin(root_win_ptr, centerw_height, cols, centerw_y, 0), DEL_WIN };
+    WindowPtr center_win{derwin(center_win_border.get(), centerw_height - 2, cols - 2,  1, 1), DEL_WIN };
+
+    WINDOW * center_win_ptr{center_win.get()};
+
+    keypad(center_win_ptr, true);
+    keypad(center_win_border.get(), true);
+    wbkgd(center_win_ptr,COLOR_PAIR(CPI_MAIN_WIN) + '.');
+    wbkgd(center_win_border.get(),COLOR_PAIR(CPI_REGION_BORDER)  );
+
+    mvwprintw(center_win_ptr, 0,0, "This is some sample text.\nType any key to continue...");
     RawWindowModel rwm{};
     RawWindowView  rwv{};
     RawWindowController rwc{};
-    auto center_widget = std::make_unique<RawWindowWidget>( rwm, rwv, rwc, WT_NC_WINDOW);
+    // RawWindowWidget * center_widget = new RawWindowWidget{ rwm, rwv, rwc, WT_NC_WINDOW};
+    std::shared_ptr<RawWindowWidget> center_widget = std::make_shared<RawWindowWidget>(rwm, rwv, rwc, WT_NC_WINDOW);
     layout->regions.emplace_back(
-        std::move(center_win),
-        std::move(center_widget),
+        BorderedWindow{ center_win_border, center_win} ,
+        center_widget,
         layout,
-        window_bounds(center_win.get()),
-        "main"
+        "main",
+        Region::nextID()
     );
+    layout->setFocusedRegion(1); // center window
 
-    WindowPtr status_win{derwin(root_window, STATUS_REGION_HEIGHT, cols,
-                           rows - STATUS_REGION_HEIGHT - 1, 0)};
+    WindowPtr status_win{
+        derwin(root_win_ptr, STATUS_REGION_HEIGHT, cols,  rows - STATUS_REGION_HEIGHT - 1, 0),
+        DEL_WIN };
 
+    // Text Input
+    const int text_input_width = 50;
+    const int text_input_row = rows - 3 ;
+    std::shared_ptr<TextLineInputWidget> text_line = create_text_widget(root_win_ptr, text_input_width);
+    WindowPtr win_border{derwin(root_win_ptr, 3, text_input_width, text_input_row, 0), DEL_WIN};
+    WindowPtr win_content{ derwin(win_border.get(), 1, text_input_width - 2, 1, 1), DEL_WIN };
+    keypad( win_border.get(), true);
+    keypad( win_content.get(), true);
+    // todo we need colors for this widget
+    wbkgd( win_border.get(), COLOR_PAIR(CPI_MENU_BAR));
+    wbkgd( win_content.get(), COLOR_PAIR(CPI_REGION_BORDER)); // set background for the menubar window
+    layout->regions.emplace_back(
+        BorderedWindow{win_border, win_content },
+        text_line,
+        layout,
+        "text1",
+        Region::nextID()
+    );
+    assert(layout->regions.back().tag() == "text1" && "text1 tag returns nullptr");
 
     return layout;
 }
@@ -259,21 +307,28 @@ void resize_layout( Layout& layout ) {
     // layout resize is always going to depend on the specific widgets and arrangements
     // in every unique application
     // for now we only have the menubar and main window to resize.
+
     int new_rows, new_cols;
     getmaxyx(stdscr, new_rows, new_cols);
     wresize( layout.root_window.get(), new_rows, new_cols);
-    werase( layout.root_window.get() );
 
-    WINDOW* mb_win = layout.menubar_region() ? layout.menubar_region()->window.get() : nullptr;
-    if (mb_win) {
-        wresize(mb_win, 1, new_cols);
-        // touchwin(mb_win);
-    }
-    const Region * main_region = layout.region_for_tag("main");
+    BorderedWindow bwin = layout.menubar_region()->bordered_window();
+    WINDOW * content_win_ptr = bwin.content.get();
+    wresize_s( content_win_ptr, MENUBAR_HEIGHT, new_cols, "menubar border focused");
+
+    // log_printlnf("menu content bounds : %s", window_bounds(content_win_ptr).toString().c_str());
+
+    Region * main_region = layout.region_for_tag("main");
+    WINDOW * main_win_border_ptr = main_region->border_win().get();
+    WINDOW * main_win_content_ptr = main_region->content_win().get();
+
+
     if (main_region) {
         log_printlnf("found main_region, resizing");
-        wresize(main_region->window.get(), new_rows - MENUBAR_HEIGHT -  STATUS_REGION_HEIGHT - 1, new_cols);
-        werase(main_region->window.get());
+        mvwin_s(main_win_border_ptr, MENUBAR_HEIGHT, 0 );
+        mvwin_s(main_win_content_ptr, MENUBAR_HEIGHT + 1, 1 );
+        wresize_s(main_win_border_ptr, new_rows - MENUBAR_HEIGHT -  STATUS_REGION_HEIGHT, new_cols);
+        wresize_s(main_win_content_ptr, new_rows - MENUBAR_HEIGHT -  STATUS_REGION_HEIGHT - 2, new_cols - 2);
     }
 
     layout.draw();
@@ -288,63 +343,101 @@ void resize_layout( Layout& layout ) {
 }
 
 void main_event_loop( Layout& layout ) {
-    WINDOW * root_win = layout.root_window.get();
+    WINDOW * root_win_ptr = layout.root_window.get();
     bool is_running = true;
     while ( is_running ) {
-        wint_t ch;
-        int ret = wget_wch(root_win, &ch); // blocks
-        if (ret == ERR ) {
+        EventInfo event = EventInfo::nextEvent(root_win_ptr);
+        if ( event.isErr() ) {
             continue;
         }
+        log_printlnf("MEL: %s", event.repr().c_str());
 
-        if (ret == OK ) {
-            log_printlnf("MEL: ret=OK, ch=0%o : 0x%x : dec %d : (char)'%c'", ch, ch, ch, ch);
-        } else {
-            log_printlnf("MEL: ret=KEY_CODE_YES, keycode=0%o : 0x%X : dec %d ", ch, ch, ch );
-        }
+
+        // If the event is a keyboard event, forward it to the currently focused Region.
+        // if the Region can't handle it, we try to handle it here. Otherwise, the event is unhandled.
+        // If the event is a mouse button event, we see if we can handle it first, or if we need to
+        // forward it to a Region, not necessarily the focused region. A mouse click in a non-focused Region
+        // may cause that Region to become focused.
 
         // -----------------------------------------------------------------
         //   Quit
         // -----------------------------------------------------------------
 
-        if ( ch < MAX_ASCII && ch == CTRL('q')) {
+        if ( event.kind == EventInfo::CHARACTER && event.character == CTRL('q')) {
             // todo this should start the quitting process, not quit immediately.
             // allows the user to save unfinished work,etc, and to cancel the quit request.
             break; // quit event loop
         }
 
-        if ( ch <= MAX_ASCII ) {
+        // give the currently focused Region a chance to process the event:
+        bool event_handled{false};
+        switch (event.kind) {
+            case EventInfo::CHARACTER:
+            case EventInfo::KEYCODE:
+                event_handled = layout.handle_key(event);
+                break;
+            case EventInfo::MOUSE:
+                event_handled = layout.handle_mouse_event(event.m_event);
+                break;
+            case EventInfo::NONE:
+            default:
+                break;
+        }
+
+        if (event_handled) {
+            doupdate();
+            continue;
+        }
+
+        if ( event.isCtrlChar() ) {
             // Handle ASCII characters and ctrl+ASCII combinations
-            if ( ch < 0x20 ) {
-                // ctrl+ASCII combination
-            } else {
-                // regular ASCII character
-            }
-        } else {
-            switch (ch) {
-                case KEY_MOUSE: {
-                    MEVENT event;
-                    if (getmouse(&event) == OK) {
-                        // determine if a mouse click is in a Region, and if so, forward that event
-                        bool handled = layout.handle_mouse_event(event);
+            switch (event.character) {
+                case KEY_TAB: {
+                    // todo give the focused region a chance to consume the tab first.
+                    layout.focus_next();
+                    break;
+                }
+                case KEY_ESC: {
+                    // activate the menubar
+                    log_printlnf("MEL: KEY_ESC pressed");
+                    const Region * mb_region = layout.menubar_region();
+                    if (mb_region) {
+                        log_printlnf("Found mb_region");
+                        WindowPtr win = mb_region->content_win();
+                        mb_region->widget()->handle_key( mb_region->make_context(), event);
                     }
                     break;
                 }
+                default:
+                    // don't care, ignore other ctrl characters here
+                    break;
+            }
 
+        } else if (event.isMouse()) {
+            // determine if a mouse click is in a Region, and if so, forward that event
+            bool handled = layout.handle_mouse_event(event.m_event);
+
+        } else if (event.isKeyCode() ) {
+            switch (event.key_code) {
                 case KEY_RESIZE: {
                     resize_layout(layout);
                     break;
                 }
 
-                case KEY_ALT_F2: {
-                    // activate the menubar
-                    log_printlnf("MEL: KEY_ALT_F2 pressed");
-                    const Region * mb_region = layout.menubar_region();
-                    if (mb_region) {
-                        log_printlnf("Found mb_region");
-                        WINDOW * win = mb_region->window.get();
-                        mb_region->widget->handle_key( {.bounds = window_bounds(win), .win = win }, ch);
-                    }
+                case KEY_ALT_TAB: {
+                    // focus next region
+                    layout.focus_next();
+                    break;
+                }
+
+                case KEY_BTAB: {
+                    layout.focus_previous();
+                    break;
+                }
+
+                case KEY_F(3): {
+                    // manual resize, mainly intended for debugging
+                    resize_layout(layout);
                     break;
                 }
 
@@ -353,18 +446,18 @@ void main_event_loop( Layout& layout ) {
                     break;
                 }
             }
+        } else {
+            log_printlnf("MEL: unhandled event: %s", event.repr().c_str());
         }
 
-        // if the event is a keyboard event, forward it to the currently focused Region.
-        // if the Region can't handle it, we try to handle it here. Otherwise, the event is unhandled.
-        // if the event is a mouse button event, we see if we can handle it first, or if we need to
-        // forward it to a Region, not necessarily the focused region. A mouse click in a non-focused Region
-        // may cause that Region to be focused.
 
+        // DON'T TOUCH ROOT WINDOW. It clobbers the previous drawing: bad: touchwin(layout.root_window.get());
         doupdate();
 
         // process menu command
-        MenuResult result = dynamic_cast<MenuBarWidget *>(layout.menubar_region()->widget.get())->controller.take_result();
+        const Region * menu_region = layout.menubar_region();
+        const std::shared_ptr<IWidget> w = menu_region->widget();
+        MenuResult result = dynamic_cast<MenuBarWidget *>(w.get())->controller.take_result();
         if (result.has_value()) {
             const MenuSelection& ms = result.value();
             // dispatch on the action?
@@ -395,6 +488,7 @@ int main(int argc, const char * logfile_path) {
     // cbreak() is like raw(), but it lets the terminal capture control keys like ctrl-C, ctrl-Z, ctrl-X
     // since we need to use ctrl-C for copy, ctrl-X for cut, etc. in our app, we use raw() here
     raw();
+    // cbreak();
     // don't print the user's keypress. we want full control of what gets printed
     noecho();
     // convert special keys from an ANSI escape sequence to a single key-code. Simplifies key processing.
@@ -413,6 +507,8 @@ int main(int argc, const char * logfile_path) {
     // is imperceptible to a human, but still slow enough for the keyboard to send all the characters in the sequence.
     // note it cannot be set to 0, or no escape sequences can ever be processed as a single sequence.
     set_escdelay(25); // a good value is 25-50 ms.
+    set_escdelay(100);
+
     // hide the visible cursor indicator, normally it's a vertical or horizontal line, or a block. It can blink. These
     // options are set in the Terminal's settings menu. we have no control over these via ncurses. But we can show
     // or hide it. We hide it because we control where on the screen the user can enter data, and when we want to
@@ -475,25 +571,15 @@ int main(int argc, const char * logfile_path) {
     main_layout->draw();
     doupdate(); // copies contents of newscr to curscr and the Terminal screen
 
-    // WINDOW* win = main_layout->root_window.get();
-    //
-    // wmove( win, 10,0);
-    // // wgetch(win);
-    // wprintw(win, "✓ Hello from ncurses! logfile_path=%s\n", logfile_path);
-    // waddwstr(win, L"This is a wide string ✓"); //U+274C
-    // wrefresh(win);
-    // wgetch(win); // wait for input
 
-    // start main event loop
-
-    // todo temp key define
-    int rc = define_key("\033[1;3Q", KEY_ALT_F2);  // maps to F7 on my Mac Terminal
-    log_printlnf("main: define_key returns %d" , rc);
+    define_known_keys();
+    // define custom keys here
 
     main_event_loop(*main_layout);
 
     // prevents extraneous ANSI sequences from appearing on terminal's prompt line
     // after program exits.
+    // todo move into cleanup code
    drain_event_buffer(main_layout->root_window.get(), nullptr);
 
 
