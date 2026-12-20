@@ -238,9 +238,9 @@ struct KeycodeSequences {
     std::string name;
     std::vector<std::string> sequences;
 
-    KeycodeSequences(int kc, std::string nm, const char* const* seqs)
-        : keycode(kc),
-          name(std::move(nm))  {
+    KeycodeSequences(int keycode, std::string name, const char* const* seqs)
+        : keycode(keycode),
+          name(std::move(name))  {
         for (std::size_t index = 0; seqs[index] != nullptr; ++index) {
             sequences.emplace_back(seqs[index]);
         }
