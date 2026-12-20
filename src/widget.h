@@ -290,9 +290,7 @@ public:
             id_{id} { }
 
 
-    [[nodiscard]] int getID() const{
-        return id_;
-    }
+
 
     /**
      *  Returns an int that can be used as a unique Region id. These are computed at runtime
@@ -300,102 +298,42 @@ public:
      *  Not thread safe.
      * @return the next unique monotonically incrementing int counter value.
      */
-    static int nextID() {
-        return id_seq++;
-    }
+    static int nextID();
 
-    [[nodiscard]] bool contains(Point p) const {
-        return bounds().contains(p);
-    }
+    [[nodiscard]] int getID() const;
 
-    [[nodiscard]] WidgetContext make_context() const {
-        return { .bounds = bounds(), .win = bwin_.content, .is_focused = is_focused_, .state = widget_->getState()};
-    }
+    [[nodiscard]] bool contains(Point p) const;
 
-    [[nodiscard]] BorderedWindow bordered_window() const {
-        return bwin_;
-    }
+    [[nodiscard]] WidgetContext make_context() const;
 
-    [[nodiscard]] WindowPtr border_win() const {
-        return bwin_.border;
-    }
+    [[nodiscard]] BorderedWindow bordered_window() const;
 
-    [[nodiscard]] WindowPtr content_win() const {
-        return bwin_.content;
-    }
+    [[nodiscard]] WindowPtr border_win() const;
 
-    [[nodiscard]]  std::shared_ptr<IWidget> widget() const {
-        return widget_;
-    }
+    [[nodiscard]] WindowPtr content_win() const;
 
-    [[nodiscard]] std::string tag() const {
-        return tag_;
-    }
+    // Returns the Widget associated with this Region
+    [[nodiscard]]  std::shared_ptr<IWidget> widget() const ;
 
-    // bounds of the border window, the parent to the content window
-    [[nodiscard]] Bounds bounds() const {
-        if (bwin_.border.get()) {
-            return window_bounds(bwin_.border.get());
-        }
-        return window_bounds(bwin_.content.get());
-    }
+    // Returns the string tag used when creating the widget. Used as a means of finding a particular Region in the
+    // Layout's regions vector.
+    [[nodiscard]] std::string tag() const;
 
-    [[nodiscard]] bool isFocused() const {
-        return is_focused_;
-    }
+    // Normally, bounds of the border window, the parent to the content window.
+    // If border window is null, uses content window bounds
+    [[nodiscard]] Bounds bounds() const ;
 
+    [[nodiscard]] bool isFocused() const ;
 
-    void setFocused(bool is_focused) {
-        is_focused_ = is_focused;
-        if (is_focused) {
-            widget_->focusEnter(make_context());
-        } else {
-            widget_->focusExit(make_context());
-        }
-    }
+    void setFocused(bool is_focused);
 
+    [[nodiscard]] bool isFocusable() const ;
 
-    [[nodiscard]] bool isFocusable() const {
-        return is_focusable_;
-    }
+    void setFocusable(bool is_focusable);
 
-    void setFocusable(bool is_focusable) {
-        is_focusable_ = is_focusable;
-    }
+    void draw(bool is_focused);
 
-    // bounds pertain to the parent border window that holds
-    // the derived content window
-    // todo: should we also change the content window's border?
-    void setBounds( Bounds b)   {
-        WINDOW * border_win_ptr = bwin_.border.get();
-        mvwin_s( border_win_ptr, b.position.y, b.position.x , b.toString().c_str());
-        wresize_s( border_win_ptr, b.size.height, b.size.width, b.toString().c_str());
-    }
-
-    void draw(bool is_focused) {
-        werase(bwin_.border.get());
-        if (is_focused) {
-            box(bwin_.border.get(), 0, 0);
-        }
-        widget_->draw( make_context() );
-        wnoutrefresh( bwin_.border.get());
-        wnoutrefresh( bwin_.content.get());
-        doupdate();
-    }
-
-    void draw_noupdate() {
-        WINDOW * border_win = bwin_.border.get();
-        if (border_win) {
-            werase(bwin_.border.get());
-            if (isFocused()) {
-                box(bwin_.border.get(), 0, 0);
-            }
-        }
-
-        widget_->draw( make_context() );
-        wnoutrefresh( bwin_.border.get());
-        wnoutrefresh( bwin_.content.get());
-    }
+    void draw_noupdate();
 
 };
 
@@ -409,121 +347,29 @@ struct Layout {
     bool is_active{};
 
 
-    void draw()  {
-        std::size_t index{};
-        werase( root_window.get() );
-        wnoutrefresh(root_window.get()); // this is important
-        for (auto& region : regions) {
-            region.draw_noupdate();
-            index++;
-        }
+    void draw();
 
-        doupdate();
-    }
+    [[nodiscard]] bool handle_key( const EventInfo& key_event );
 
-
-    [[nodiscard]] bool handle_key( const EventInfo& key_event ) {
-        if (focused_region_index < regions.size() && regions[focused_region_index].widget()) {
-            return regions[focused_region_index].widget()->handle_key( regions[focused_region_index].make_context(), key_event);
-        }
-        return false;
-    }
-
-    [[nodiscard]] bool handle_mouse_event(MEVENT event)  {
-        for (auto& region: regions ) {
-            if (region.contains( {.x = event.x, .y = event.y } )) {
-                if (region.widget()) {
-                    if (region.widget()->isFocusable()) {
-                        // give region the focus
-                        setFocusedRegion(region);
-                    }
-                    bool handled =  region.widget()->handle_mouse_event( region.make_context(), event );
-                    if (handled) {
-                        return true;
-                    }
-                }
-                break;
-            }
-        }
-        return false;
-    }
+    [[nodiscard]] bool handle_mouse_event(MEVENT event);
 
     // returns the Region containing the MenuBarWidget, or nullptr if no such Region exists
-    [[nodiscard]] const Region * menubar_region() const {
-        for (auto& region: regions ) {
-            if (region.widget()->widget_type() == WT_MENUBAR ) {
-                return &region;
-            }
-        }
-        return nullptr;
-    }
+    [[nodiscard]] const Region * menubar_region() const;
 
-    [[nodiscard]] Region * region_for_tag(const std::string& tag)  {
-        for (auto& region: regions) {
-            if (region.tag() == tag ) {
-                return &region;
-            }
-        }
-        return nullptr;
-    }
+    [[nodiscard]] Region * region_for_tag(const std::string& tag);
+
+    void focus_next();
+
+    void focus_previous();
+
+    void setFocusedRegion( int index);
+
+    void setFocusedRegion( Region& region_to_focus);
+
+    [[nodiscard]] const Region& focusedRegion() const;
 
 private:
-    void change_focused_region(const size_t new_index) {
-        if ( new_index == focused_region_index || !regions[new_index].isFocusable()) {
-            // already the focused region, nothing to do
-            return;
-        }
-        last_focused_region_index = focused_region_index;
-        // draw currently focused region without focus highlight
-        regions[focused_region_index].setFocused(false);
-        regions[focused_region_index].draw_noupdate();
-        // draw newly focused region with focus highlight
-        regions[new_index].setFocused(true);
-        regions[new_index].draw_noupdate();
-        focused_region_index = new_index;
-        doupdate();
-    }
-
-public:
-    void focus_next() {
-        const size_t start_index = focused_region_index;
-        size_t next_index =  (focused_region_index + 1) % regions.size();
-        while (!regions[next_index].isFocusable() and next_index != start_index) {
-            next_index =  (next_index + 1) % regions.size();;
-        }
-        change_focused_region(next_index);
-    }
-
-    void focus_previous() {
-        const size_t start_index = focused_region_index;
-        size_t prev_index = (focused_region_index + regions.size() - 1) % regions.size();
-        while (!regions[prev_index].isFocusable() and prev_index != start_index) {
-            prev_index = (prev_index + regions.size() - 1) % regions.size();
-        }
-        change_focused_region(prev_index);
-    }
-
-    void setFocusedRegion( int index) {
-        if ( !regions[index].isFocusable() ){
-            log_printlnf("setFocusedRegion(%d): region is not focusable", index);
-            return;
-        }
-        change_focused_region(index);
-    }
-
-    void setFocusedRegion( Region& region_to_focus)  {
-        for (const auto & region : regions) {
-            const int id = region_to_focus.getID();
-            if ( region.getID() == id ) {
-                setFocusedRegion(id);
-                break;
-            }
-        }
-    }
-
-    [[nodiscard]] const Region& focusedRegion() const {
-        return regions[focused_region_index];
-    }
+    void change_focused_region( size_t new_index);
 
 };
 
