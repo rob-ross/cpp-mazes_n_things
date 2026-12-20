@@ -15,13 +15,15 @@ namespace mazes_n_things {
 #define ALT(C) "\033" C
 
 constexpr const char * const SEQ_KEY_ALT_B[]{ ALT("b")  , nullptr };
-
 constexpr const char * const SEQ_KEY_ALT_F[]{ ALT("f")  , nullptr };
 constexpr const char * const SEQ_KEY_ALT_W[]{ ALT("w")  , nullptr };
 constexpr const char * const SEQ_KEY_ALT_A[]{ ALT("a")  , nullptr };
+
 constexpr const char * const SEQ_KEY_ALT_TAB[]{ ALT("\t") , nullptr };
 
-constexpr const char * const SEQ_KEY_CTRL_ALT_LEFT[]{ALT("\033[D"), nullptr };  //todo does this work?
+// these work with Ghosttty, but require modifying Keyboard keys in Terminal app
+constexpr const char * const SEQ_KEY_CTRL_ALT_LEFT[]{ALT("\033[D"), ALT("[1;7D"), nullptr };
+constexpr const char * const SEQ_KEY_CTRL_ALT_RIGHT[]{ALT("\033[C"), ALT("[1;7C"), nullptr };
 
 
 constexpr const char * const SEQ_KEY_ALT_SHIFT_B[]{ ALT("B"), ALT("[1;4D"), ALT("\033[D"), nullptr};
@@ -52,12 +54,20 @@ void define_known_keys() {
 
     keycodes.emplace_back( KEY_ALT_B, "KEY_ALT_B", SEQ_KEY_ALT_B  );
     keycodes.emplace_back( KEY_ALT_F, "KEY_ALT_F", SEQ_KEY_ALT_F  );
-
     keycodes.emplace_back( KEY_ALT_W, "KEY_ALT_W", SEQ_KEY_ALT_W  );
     keycodes.emplace_back( KEY_ALT_A, "KEY_ALT_A", SEQ_KEY_ALT_A  );
 
+    keycodes.emplace_back( KEY_ALT_TAB, "KEY_ALT_TAB", SEQ_KEY_ALT_TAB  );
+
+    keycodes.emplace_back( KEY_CTRL_ALT_LEFT, "KEY_CTRL_ALT_LEFT", SEQ_KEY_CTRL_ALT_LEFT  );
+    keycodes.emplace_back( KEY_CTRL_ALT_RIGHT, "KEY_CTRL_ALT_RIGHT", SEQ_KEY_CTRL_ALT_RIGHT  );
+
     keycodes.emplace_back( KEY_ALT_SHIFT_B, "KEY_ALT_SHIFT_B", SEQ_KEY_ALT_SHIFT_B  );
     keycodes.emplace_back( KEY_ALT_SHIFT_F, "KEY_ALT_SHIFT_F", SEQ_KEY_ALT_SHIFT_F  );
+
+    keycodes.emplace_back( KEY_PASTE_START, "KEY_PASTE_START", SEQ_KEY_PASTE_START  );
+    keycodes.emplace_back( KEY_PASTE_END, "KEY_PASTE_END", SEQ_KEY_PASTE_END  );
+
 
     bool no_errors{true};
     for (auto& key : keycodes) {
@@ -72,9 +82,9 @@ void define_known_keys() {
                 no_errors = false;
                 log_printlnf("define_keys('%s'), %s) returned %d", str.c_str(), key.name.c_str(), result);
             }
-            else {
-                log_printlnf("define_keys('%s'), %s) succeeded", str.c_str(), key.name.c_str());
-            }
+            // else {
+            //     log_printlnf("define_keys('%s'), %s) succeeded", str.c_str(), key.name.c_str());
+            // }
         }
     }
     log_printf("exiting define_known_keys()");
@@ -83,33 +93,12 @@ void define_known_keys() {
     }
     log_printf("\n");
 
-    // define_key("\033b", KEY_ALT_B);
-    // define_key("\033f", KEY_ALT_F);
-    // define_key("\033w", KEY_ALT_W);
-    // define_key("\033a", KEY_ALT_A);
-    //
-    // define_key("\033B", KEY_ALT_SHIFT_B);
-    // define_key("\033F", KEY_ALT_SHIFT_F);
-    // // xterm-style encoding for Shift+Option+Left Arrow.
-    // define_key("\033[1;4D", KEY_ALT_SHIFT_B);
-    // // xterm-style encoding for Shift+Option+Right Arrow.
-    // define_key("\033[1;4C", KEY_ALT_SHIFT_F);
-    // // for mac Terminal
-    // define_key("\033\033[D", KEY_ALT_SHIFT_B);
-    // define_key("\033\033[C", KEY_ALT_SHIFT_F);
-    // Some terminal configurations encode Shift+Option as modifier 3.
-    // define_key("\033[1;3D", KEY_SHIFT_ALT_B);
-    // define_key("\033[1;3C", KEY_SHIFT_ALT_F);
-
-    // define_key("^[[1;7D", KEY_CTRL_ALT_LEFT); // sent by Ghosttty, not Terminal
 
     int rc;
     // todo temp key define
     // int rc = define_key(SEQ_ALT_F2, KEY_ALT_F2);  // maps to F7 on my Mac Terminal
     // log_printlnf("main: define_key KEY_ALT_F2 returns %d" , rc);
 
-    // rc = define_key(SEQ_ALT_TAB, KEY_ALT_TAB);
-    // log_printlnf("main: define_key KEY_ALT_TAB returns %d" , rc);
 
     // rc = define_key(SEQ_ESC_ESC, KEY_ESC_ESC);
     // log_printlnf("main: define_key KEY_ESC_ESC returns %d" , rc);

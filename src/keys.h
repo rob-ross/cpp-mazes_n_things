@@ -13,11 +13,11 @@ ret: ERR, OK, or KEY_CODE_YES
 ERR:
     no input, ignore event
 OK:
-    ASCII value of a pressed key. (Only reports keys mapped to ASCII characters)
+    wide char value of a pressed key.
     also reports ctrl key down + ASCII char, e.g., ctrl-A
 KEY_CODE_YES:
     Pseudo-character tokens outside ASCII range.
-    E.g., arrow keys, function keys, keypad keys, etc.
+    E.g., arrow keys, function keys, keypad keys, define_key(), etc.
     You only get these events if you have called keypad(win, true).
 
 
@@ -81,15 +81,15 @@ Upper case and lower case characters are supported and are distinct.
 The encoding sequence is ESC followed by the character.
 Examples:
 alt-b      : define_key("\033b", KEY_ALT_B);       // note lowercase "b"
-shift-alt-b: define_key("\033B", KEY_SHIFT_ALT_B); // note uppercase "B"
+shift-alt-b: define_key("\033B", KEY_ALT_SHIFT_B); // note uppercase "B"
 
 define_keys() creates a mapping from a sequence to a keycode. A sequence is mapped to exactly one keycode
 
 More complicated sequences:
 Needed to define key codes for function keys, keypad keys, special keys, with and without modifiers
 
-Example : shift-alt-left-arrow:
-define_key("\033[1;4D", KEY_SHIFT_ALT_LEFT_ARROW);
+Example : alt-shift-left-arrow:
+define_key("\033[1;4D", KEY_ALT_SHIFT_LEFT_ARROW);
 
 • ESC (0x1B) begins an escape/control sequence.
 • [ identifies a CSI sequence, meaning “Control Sequence Introducer.”
@@ -224,7 +224,7 @@ enum KeyCodes {
     KEY_ALT_TAB,
 
     KEY_CTRL_ALT_LEFT,
-
+    KEY_CTRL_ALT_RIGHT,
 
     KEY_PASTE_START,
     KEY_PASTE_END,
