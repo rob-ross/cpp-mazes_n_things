@@ -81,7 +81,7 @@ void define_known_keys() {
     if (no_errors) {
         log_printlnf(": no errors occurred.");
     }
-    log_printlnf("");
+    log_printf("\n");
 
     // define_key("\033b", KEY_ALT_B);
     // define_key("\033f", KEY_ALT_F);
