@@ -245,7 +245,7 @@ std::shared_ptr<Layout> create_layout(GlobalState& gstate) {
         Region::nextID()
     );
     assert(layout->regions.front().content_win() != nullptr && "content_win() returns nullptr");
-    layout->regions.front().setFocusable(false);
+    mb_widget->setFocusable(false); // menubar is not focusable
 
     // add a center region
     int centerw_height = rows - MENUBAR_HEIGHT - STATUS_REGION_HEIGHT;
