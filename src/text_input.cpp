@@ -162,6 +162,7 @@ bool TextLineInputController::handle_key(
 
             // jump to end of line
             case KEY_CTRL_E:
+            case KEY_CTRL_ALT_RIGHT:
             case KEY_END: {
                 model.pos = model.size;
                 reset_selection_state(model);

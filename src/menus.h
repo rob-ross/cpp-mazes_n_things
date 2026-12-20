@@ -9,6 +9,8 @@
 #ifndef MAZES_N_THINGS_MENU_H
 #define MAZES_N_THINGS_MENU_H
 
+#include <cassert>
+
 #include "ncurses_compat.h"
 #include <menu.h>
 #include <panel.h>
@@ -24,7 +26,6 @@
 #include "widget.h"
 
 namespace mazes_n_things {
-
 // -----------------------------------------------------------------
 //   Forward Declarations
 // -----------------------------------------------------------------
@@ -34,8 +35,11 @@ class MenuPopupManager;
 class MenuPopup;
 struct WidgetContext;
 
+struct DropdownState;
+
 // todo should this be a member function of MenuPopupManager?
-BorderedWindow create_menu_window(  std::vector<MenuItemModel> &item_data, Coordinate origin);
+
+BorderedWindow create_menu_window(  std::vector<MenuItemModel> &item_data, Coord origin);
 
 
 // -----------------------------------------------------------------
@@ -77,7 +81,7 @@ struct MenuView {
 struct MenuController {
 
     static bool handle_key(const WidgetContext& context, MenuModel& model, MenuView& view, const EventInfo &key_event);
-    bool handle_mouse_event( const WidgetContext& context, MenuModel& model,  MenuView& view, const MEVENT &event ) ;
+    static bool handle_mouse_event( const WidgetContext& context, MenuModel& model,  MenuView& view, const MEVENT &event ) ;
     static void focusEnter(const WidgetContext &context, MenuModel &model, MenuView &view);
     static void focusExit(const WidgetContext &context, MenuModel &model, MenuView &view);
 
@@ -86,9 +90,11 @@ struct MenuController {
 using MenuPopupWidget = Widget<MenuModel, MenuView, MenuController>;
 
 
-// -----------------------------------------------------------------
-//   Menubar
-// -----------------------------------------------------------------
+//// ------------------------------------------------------------
+////
+////    Menu Bar
+////
+//// ------------------------------------------------------------
 
 
 
@@ -124,16 +130,13 @@ struct MenuSelection {
 using MenuResult = std::optional<MenuSelection>;
 
 struct MenuBarController {
-    explicit MenuBarController(MenuPopupManager& pm) : popup_manager{pm} {}
-
-    bool handle_key(const WidgetContext &context, MenuBarModel &model, MenuBarView &view, const EventInfo &key_event);
+    bool handle_key(const WidgetContext &menubar_context, MenuBarModel &model, MenuBarView &view, const EventInfo &key_event);
     bool handle_mouse_event( const WidgetContext& context, MenuBarModel& model, MenuBarView& view, const MEVENT &event ) ;
     static void focusEnter(const WidgetContext &context, MenuBarModel &model, MenuBarView &view);
     static void focusExit(const WidgetContext &context, MenuBarModel &model, MenuBarView &view);
     MenuResult take_result();
 
 private:
-    MenuPopupManager& popup_manager;
     MenuResult pending_result_;
     std::size_t last_focused_region_index{}; // so we can change focus back after selecting a menu item
 };
@@ -143,9 +146,11 @@ using MenuBarWidget = Widget<MenuBarModel, MenuBarView, MenuBarController>;
 
 
 
-// -----------------------------------------------------------------
-//   Popup
-// -----------------------------------------------------------------
+//// ------------------------------------------------------------
+////
+////    MenuPopup
+////
+//// ------------------------------------------------------------
 
 
 class MenuPopup : public MenuPopupWidget {
@@ -155,7 +160,7 @@ public:
         const MenuView &view_,
         const MenuController &controller_,
         BorderedWindow bwin,
-        Coordinate origin )
+        Coord origin )
         : Widget(
             model_, view_, controller_ ,WT_MENU),
             bordered_window_{std::move(bwin)},
@@ -185,84 +190,76 @@ public:
     }
 
 
-    void show( PANEL* target_panel, Coordinate pos = { .x = 0, .y = 0 }) {
-        MenuView::draw( make_context(), model);
-
-        // Bring the panel to the top and draw it
-        show_panel(target_panel);
-        top_panel(target_panel);
-        update_panels();
-        doupdate();
-    }
+    void show( PANEL* target_panel, Coord pos = { .x = 0, .y = 0 });
     void hide();
     void handle_input(int key);
 
-    [[nodiscard]] Coordinate origin() const {
-        return origin_;
-    }
+    [[nodiscard]] Coord origin() const ;
 
-    [[nodiscard]] WindowPtr border_win() const {
-        return bordered_window_.border;
-    }
+    [[nodiscard]] WindowPtr border_win() const ;
 
-    [[nodiscard]] Bounds border_bounds() const {
-        return window_bounds(border_win().get());
-    }
+    [[nodiscard]] Bounds border_bounds() const ;
 
-    [[nodiscard]] WindowPtr content_win() const {
-        return bordered_window_.content;
-    }
+    [[nodiscard]] WindowPtr content_win() const;
 
-    [[nodiscard]] Bounds content_bounds() const {
-        return window_bounds(content_win().get());
-    }
+    [[nodiscard]] Bounds content_bounds() const;
 
-    [[nodiscard]] WidgetContext make_context() const {
-        // todo I refactored WidgetContext to include view property state. keep an eye out for bugs related to
-        // using the border bounds vs content bounds.
-        // return { .bounds = bounds(), .win = bwin_.content, .is_focused = is_focused_, .state = widget_->getState()};
-        return { .bounds = content_bounds(), .win = content_win(), .is_focused = false, .state = getState()};
-    }
+    [[nodiscard]] WidgetContext make_context() const;
 
 private:
     BorderedWindow bordered_window_;
-    // WINDOW*   menu_sub_win_;
-    Coordinate origin_;
+    Coord origin_;
 
-};
-
-
-// -----------------------------------------------------------------
-//   Popup manager
-// -----------------------------------------------------------------
+};  // class MenuPopup
 
 
+//// ------------------------------------------------------------
+////
+////    MenuPopupManager
+////
+//// ------------------------------------------------------------
 
+
+/**
+ *  Manages an unordered map of MenuPopups by int id.
+ *
+ */
 class MenuPopupManager {
 public:
 
-    void add_popup(int id, MenuPopup popup) {
-        popup_menus.emplace(id, popup);
+    static MenuPopupManager& getInstance() {
+        static MenuPopupManager instance;
+        return instance;
     }
 
-    MenuPopup popup_for_id(int id) {
-        return popup_menus.at(id);
-    }
+    MenuPopupManager(const MenuPopupManager&) = delete;
+    MenuPopupManager& operator=(const MenuPopupManager&) = delete;
+    MenuPopupManager(MenuPopupManager&&) = delete;
+    MenuPopupManager& operator=(MenuPopupManager&&) = delete;
 
-    [[nodiscard]] bool contains_id(const int id) const {
-        return popup_menus.contains(id);
-    }
+    void add_popup(int id, MenuPopup popup);
 
-    void activate_menubar_popup(int id, MenuBarModel& mbm, Point pos) {
-        MenuPopup mp = popup_for_id(id);
-        // mp.show(pos);
+    MenuPopup popup_for_id(int menu_id);
 
+    [[nodiscard]] bool contains_id( int menu_id) const ;
 
-    }
+    MenuResult activate_menubar_popup(
+        const WidgetContext &menubar_context,
+        MenuBarModel& model,
+        int menu_id,
+        int menu_index,
+        Coord pos) ;
 
-    void activate_popup(int id, Point pos);
+    MenuResult modal_menubar_event_loop(
+        const WidgetContext &menubar_context,
+        MenuBarModel& model,
+        DropdownState state,
+        PANEL *target_panel);
+
+    void activate_popup(int id, Coord pos);
 
 private:
+    MenuPopupManager() = default;
     std::unordered_map<int, MenuPopup> popup_menus;
 };
 
