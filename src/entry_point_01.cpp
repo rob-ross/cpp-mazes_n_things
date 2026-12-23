@@ -18,6 +18,7 @@
 #include "menus.h"
 #include "widget.h"
 #include "action.h"
+#include "raw_widget.h"
 #include "text_input.h"
 
 namespace mazes_n_things {
@@ -366,6 +367,7 @@ void main_event_loop( Layout& layout ) {
         if ( event.kind == EventInfo::CHARACTER && event.character == CTRL('q')) {
             // todo this should start the quitting process, not quit immediately.
             // allows the user to save unfinished work,etc, and to cancel the quit request.
+            is_running = false;
             break; // quit event loop
         }
 
@@ -383,13 +385,13 @@ void main_event_loop( Layout& layout ) {
             default:
                 break;
         }
+        //
+        // if (event_handled) {
+        //     doupdate();
+        //     continue;
+        // }
 
-        if (event_handled) {
-            doupdate();
-            continue;
-        }
-
-        if ( event.isCtrlChar() ) {
+        if ( !event_handled and event.isCtrlChar() ) {
             // Handle ASCII characters and ctrl+ASCII combinations
             switch (event.character) {
                 case KEY_TAB: {
@@ -413,11 +415,11 @@ void main_event_loop( Layout& layout ) {
                     break;
             }
 
-        } else if (event.isMouse()) {
+        } else if ( !event_handled and event.isMouse()) {
             // determine if a mouse click is in a Region, and if so, forward that event
             bool handled = layout.handle_mouse_event(event.m_event);
 
-        } else if (event.isKeyCode() ) {
+        } else if ( !event_handled and event.isKeyCode() ) {
             switch (event.key_code) {
                 case KEY_RESIZE: {
                     resize_layout(layout);
@@ -446,7 +448,7 @@ void main_event_loop( Layout& layout ) {
                     break;
                 }
             }
-        } else {
+        } else if ( !event_handled ) {
             log_printlnf("MEL: unhandled event: %s", event.repr().c_str());
         }
 
