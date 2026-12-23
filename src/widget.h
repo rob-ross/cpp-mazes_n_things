@@ -221,35 +221,6 @@ public:
 };
 
 
-// -----------------------------------------------------------------
-//   Raw Window Widget
-// -----------------------------------------------------------------
-
-struct RawWindowModel{};
-
-struct RawWindowView {
-    static void draw( const WidgetContext& context, const RawWindowModel& model ) {
-        WINDOW* win = context.win.get();
-        werase(win);
-        wnoutrefresh(win);
-    }
-};
-
-struct RawWindowController {
-    static bool handle_key(const WidgetContext &context, RawWindowModel& model, RawWindowView& view, const EventInfo& key_event ) {
-        return false;
-    }
-    static bool handle_mouse_event(
-            const WidgetContext& context,  RawWindowModel& model, RawWindowView& view, MEVENT event) {
-        return false;
-    }
-    static void focusEnter(const WidgetContext &context, RawWindowModel &model, RawWindowView &view){};
-    static void focusExit(const WidgetContext &context, RawWindowModel &model, RawWindowView &view){};
-};
-
-using RawWindowWidget = Widget<RawWindowModel, RawWindowView, RawWindowController>;
-
-
 struct BorderedWindow {
     // note: we expect (in general) that `border` is a  top-level window and content is its sub-window
     WindowPtr border{};    // if content has no border, this may be null
