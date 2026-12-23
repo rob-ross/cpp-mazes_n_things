@@ -191,8 +191,8 @@ public:
 
 
     void show( PANEL* target_panel, Coord pos = { .x = 0, .y = 0 });
-    void hide();
-    void handle_input(int key);
+    // void hide();
+    // void handle_input(int key);
 
     [[nodiscard]] Coord origin() const ;
 
@@ -225,42 +225,48 @@ private:
  *
  */
 class MenuPopupManager {
+
 public:
 
-    static MenuPopupManager& getInstance() {
-        static MenuPopupManager instance;
-        return instance;
-    }
+static MenuPopupManager& getInstance() {
+    static MenuPopupManager instance;
+    return instance;
+}
 
-    MenuPopupManager(const MenuPopupManager&) = delete;
-    MenuPopupManager& operator=(const MenuPopupManager&) = delete;
-    MenuPopupManager(MenuPopupManager&&) = delete;
-    MenuPopupManager& operator=(MenuPopupManager&&) = delete;
+MenuPopupManager(const MenuPopupManager&) = delete;
+MenuPopupManager& operator=(const MenuPopupManager&) = delete;
+MenuPopupManager(MenuPopupManager&&) = delete;
+MenuPopupManager& operator=(MenuPopupManager&&) = delete;
 
-    void add_popup(int id, MenuPopup popup);
+void add_popup(int id, MenuPopup popup);
 
-    MenuPopup popup_for_id(int menu_id);
+MenuPopup popup_for_id(int menu_id);
 
-    [[nodiscard]] bool contains_id( int menu_id) const ;
+[[nodiscard]] bool contains_id( int menu_id) const ;
 
-    MenuResult activate_menubar_popup(
-        const WidgetContext &menubar_context,
-        MenuBarModel& model,
-        int menu_id,
-        int menu_index,
-        Coord pos) ;
+MenuResult activate_menubar_popup(
+    const WidgetContext &menubar_context,
+    MenuBarModel& model,
+    int menu_id,
+    int menu_index,
+    Coord pos) ;
 
-    MenuResult modal_menubar_event_loop(
-        const WidgetContext &menubar_context,
-        MenuBarModel& model,
-        DropdownState state,
-        PANEL *target_panel);
 
-    void activate_popup(int id, Coord pos);
+
+MenuResult activate_popup(int menu_id, Coord pos);
 
 private:
-    MenuPopupManager() = default;
-    std::unordered_map<int, MenuPopup> popup_menus;
+
+MenuPopupManager() = default;
+std::unordered_map<int, MenuPopup> popup_menus;
+
+MenuResult modal_menubar_event_loop(
+    const WidgetContext &menubar_context,
+    MenuBarModel& model,
+    DropdownState state,
+    PANEL *target_panel);
+
+
 };
 
 
