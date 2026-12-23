@@ -72,6 +72,8 @@ BorderedWindow create_menu_window(std::vector<MenuItemModel> &item_data, Coordin
     int max_name_width{};
     int max_desc_width{};
 
+    // We render to an offscreen window to let ncurses tell us how wide the window needs to be for the
+    // menu item text. This is to support wide character rendering, which is not always 1:1 per char/cell
     for (auto &item: item_data) {
         werase(offscreen);
         wmove(offscreen, 0, 0);
@@ -314,7 +316,7 @@ void MenuView::draw(const WidgetContext &context, const MenuModel &model) {
             wattroff(win_ptr, color_pair);
     }
 
-    if (is_subwin(win_ptr)) {
+    if (  false && is_subwin(win_ptr)) {
         // handles case were parent window is a border window
         WINDOW *parent_win = wgetparent(win_ptr);
         if (parent_win) {
@@ -534,15 +536,18 @@ MenuResult MenuBarController::take_result() {
 
 void MenuPopup::show( PANEL* target_panel, Coord pos) {
     MenuView::draw( make_context(), model);
+    // WINDOW* win = panel_window( target_panel);
+    // Bounds saved = window_bounds(win);
+    // mvwin(win, pos.y, pos.y); // so we draw the window at the requested position
     // Bring the panel to the top and draw it
     show_panel(target_panel);
     top_panel(target_panel);
     update_panels();
     doupdate();
+    // restore original window pos
+    // mvwin(win, saved.position.y, saved.position.x);
 }
 
-void MenuPopup::hide() {};
-void MenuPopup::handle_input(int key) {};
 
 [[nodiscard]] Coord MenuPopup::origin() const {
     return origin_;
@@ -633,6 +638,210 @@ MenuResult MenuPopupManager::activate_menubar_popup(
 
     return selected_result;
 }
+
+static Coord adjust_popup_pos(const MenuPopup &popup, Coord pos) {
+    // adjust pos to ensure the entire popup is visible
+    Bounds bounds = popup.border_bounds();
+    const int pheight = bounds.size.height;
+    const int pwidth  = bounds.size.width;
+    int top{}, left{};
+    int scr_height, scr_width;
+    getmaxyx(stdscr, scr_height, scr_width);
+    if ( pheight < scr_height){
+        if (pos.y + pheight <= scr_height) {
+            top = pos.y;
+        } else {
+            top = scr_height - pheight;
+        }
+    }
+
+    if (pwidth < scr_width) {
+        if (pos.x + pwidth <= scr_width) {
+            left = pos.x;
+        } else {
+            left = scr_width - pwidth;
+        }
+    }
+
+    return Coord(left, top);
+}
+
+MenuResult MenuPopupManager::activate_popup(int menu_id, Coord pos) {
+    if ( !contains_id(menu_id) ) {
+        log_printlnf("MenuPopupManager::activate_popup: no menu found for menu_id=%d", menu_id);
+        return std::nullopt;
+    }
+
+    MenuResult selected_result{std::nullopt};
+
+    MenuPopup popup = popup_for_id(menu_id);
+    WINDOW * b_win  = popup.border_win().get();
+    WINDOW * c_win  = popup.content_win().get();
+
+    Bounds saved = window_bounds( b_win );
+
+    Coord adj_pos = adjust_popup_pos(popup, pos);
+
+    int ret1 = mvwin( b_win, adj_pos.y, adj_pos.x); // so we draw the window at the requested position
+    int ret2 = mvwin( c_win, adj_pos.y+1, adj_pos.x+1);
+
+    // create a panel for displaying the menu on top of existing Layouts
+    PANEL *target_panel = new_panel( b_win );
+    popup.show( target_panel, adj_pos); // shows initial popup menu
+
+
+    // DropdownState state = DropdownState{-1, menu_id, popup};
+
+    // enter the menubar modal event loop, blocks until user selects item or dismisses menu
+    // selected_result = modal_popup_event_loop( model, target_panel);
+
+    bool in_menu = true;
+
+    while (in_menu) {
+
+        EventInfo event = EventInfo::nextEvent(b_win);
+        if ( event.isErr() ) {
+            continue;
+        }
+        log_printlnf("MEL: %s", event.repr().c_str());
+
+        if (event.isCtrlChar() and event.character == CTRL('q')) {
+            unget_wch(event.character); // pass the event to be handled up the call chain
+            in_menu = false;
+            continue;
+        }
+
+
+        if (event.isCtrlChar() or event.isKeyCode() ) {
+            int menu_ch = event.kind == EventInfo::CHARACTER ? event.character : event.key_code;
+            switch (menu_ch) {
+                case KEY_RESIZE: {
+                    in_menu = false;
+                    ungetch(menu_ch);
+                    break;
+                }
+
+                case KEY_UP:
+                case KEY_DOWN: {
+                    // Bounds win_bounds = window_bounds(state.popup.content_win().get());
+                    // WidgetContext menu_context{. bounds = win_bounds, .win = state.popup.content_win()};
+                    popup.handle_key(popup.make_context(), event);
+                    break;
+                }
+
+
+                case '\n': {
+                    // Enter key
+                    int curr_item_index = popup.model.selected_item;
+                    if (curr_item_index != -1) {
+                        // (Optional) Store selection details or trigger a callback here
+                        log_printlnf("menu item #%d selected: %s",
+                                     curr_item_index, popup.model.items[curr_item_index].name.c_str());
+                        blink_selected_menu_item(popup.make_context(), popup);
+                        selected_result = {
+                            .menu_id = popup.model.id,
+                            .item_index = curr_item_index,
+                            .action_id = popup.model.items[curr_item_index].action_id,
+                            .item_name = popup.model.items[curr_item_index].name
+                        };
+                    }
+                    in_menu = false;
+                    break;
+                }
+
+                case KEY_ESC: {
+                    in_menu = false;
+                    break;
+                }
+
+                default: {
+                    log_printlnf("modal_menubar_event_loop: unhandled event: %s", event.repr().c_str());
+                    break;
+                }
+
+
+            } // switch(menu_ch) {
+        } else if ( event.isMouse() ) {
+            MEVENT mevent = event.m_event;
+
+            if (mevent.bstate & (BUTTON1_PRESSED | BUTTON1_CLICKED)) {
+                const Coordinate point{.x = mevent.x, .y = mevent.y};
+                Bounds bounds = window_bounds(b_win);
+                if ( !popup_contains_pos( popup, point)) {
+                    // if click not in current menu we can dismiss the menu popup.
+                    in_menu = false;
+                    // todo we may want to put this handled click back on the
+                    // input buffer for upstream processing, e.g., user has the
+                    // menubar displaying a menu, then clicks a text input box in
+                    // another part of the Layout. We want to cancel the dropdown,
+                    // but maybe give the input box a chance to process the click?
+                    break;
+                }
+
+                if (popup_contains_pos( popup, point)) {
+                    // if the click is on a selectable item, make it the current item and dismiss the menu
+
+                    // get the y pos of the click in the subwindow. That will be the item index.
+                    // if selectable, select that item and dismiss the menu popup
+                    Coordinate win_pos = {point.x, point.y};
+                    if (wmouse_trafo( popup.content_win().get(), &win_pos.y, &win_pos.x, false)) {
+                        log_printf("KEY_MOUSE: item pos.y = %d, name=%s\n",
+                                   win_pos.y,  popup.model.items[win_pos.y].name.c_str());
+
+                        log_printlnf("menu item #%d selected: %s",
+                                     win_pos.y, popup.model.items[win_pos.y].name.c_str());
+
+                        if (! popup.model.items[win_pos.y].is_disabled) {
+                            MenuItemModel mim =  popup.model.items[win_pos.y];
+                            popup.model.selected_item = win_pos.y;
+                            blink_selected_menu_item( popup.make_context(),  popup);
+                            selected_result = {
+                                .menu_id =  popup.model.id,
+                                .item_index = win_pos.y,
+                                .action_id = mim.action_id,
+                                .item_name = mim.name
+                            };
+
+                            in_menu = false;
+                            break;
+                        }
+                    }
+                } else {
+                    // click in menu bar.
+                    in_menu = false;
+                    break;
+                }
+            }
+        } else if ( event.isCharacter() ) {
+            // in the future we can use this to jump to the first menu item that starts with that character
+        } else {
+            // unknown
+            log_printlnf("MenuPopupManager::modal_menubar_event_loop : unknown event kind: %s",
+                    event.repr().c_str());
+        }
+
+
+    // 5. CRITICAL: Redraw the panel z-stack to render the new highlight
+    update_panels();
+    doupdate();
+    } // while(in_menu) {
+
+
+    // -----------------------------------------------------------------
+    //   cleanup
+    // -----------------------------------------------------------------
+    hide_panel(target_panel);
+    update_panels();
+    doupdate();
+
+    del_panel(target_panel);
+
+    // restore original window pos
+    mvwin( b_win, saved.position.y, saved.position.x );
+    mvwin( c_win, saved.position.y+1, saved.position.x+1 );
+    return selected_result;
+}
+
 
 MenuResult MenuPopupManager::modal_menubar_event_loop(
     const WidgetContext &menubar_context,
@@ -820,7 +1029,5 @@ MenuResult MenuPopupManager::modal_menubar_event_loop(
 
     return selected_result;
 }
-
-void MenuPopupManager::activate_popup(int id, Coord pos) {}
 
 } // namespace mazes_n_things
