@@ -183,6 +183,7 @@ public:
     ScopedCursorHide& operator=(const ScopedCursorHide&) = delete;
 };
 
+// string util method
 inline std::string to_utf8(wint_t character) {
     std::mbstate_t state{};
     char buffer[MB_LEN_MAX];
@@ -196,113 +197,6 @@ inline std::string to_utf8(wint_t character) {
     return std::string(buffer, len);
 }
 
-struct EventInfo {
-    enum Kind {
-        ERROR = ERR, NONE = 0, CHARACTER, KEYCODE, MOUSE, UNDEFINED
-    };
-
-    Kind kind{NONE};
-    bool is_ctrl{};  // ctrl key or ctrl+ASCII combination, e.g., tab, ctrl-Q.
-
-    union  {
-        wint_t   character;
-        int      key_code;
-        MEVENT   m_event;
-        wint_t   undef_seq[32];
-    };
-
-    // This must be created immediately after calling
-    // `int result = wget_wch(window, &ch_)`
-    //  use `EventInfo event{result, ch};`
-    EventInfo( int wget_wch_result,  wint_t ch ) ;
-
-    EventInfo( wint_t *ch );
-
-    static EventInfo nextEvent(WINDOW *win_ptr);
-
-    [[nodiscard]] bool isKeyCode() const {
-        return kind == KEYCODE;
-    }
-
-    [[nodiscard]] bool isCharacter() const {
-        return kind == CHARACTER;
-    }
-
-    [[nodiscard]] bool isCtrlChar() const {
-        return kind == CHARACTER and is_ctrl;
-    }
-
-    [[nodiscard]] bool isMouse() const {
-        return kind == MOUSE;
-    }
-
-    [[nodiscard]] bool isErr() const {
-        return kind == ERROR;
-    }
-
-    [[nodiscard]] bool isUndefined() const {
-        return kind == UNDEFINED;
-    }
-
-
-    [[nodiscard]] const char * kind_name() const {
-        switch (kind) {
-            case CHARACTER:
-                return "CHARACTER";
-            case KEYCODE:
-                return "KEYCODE";
-            case MOUSE:
-                return "MOUSE";
-            case ERROR:
-                return "ERROR";
-            case UNDEFINED:
-                return "UNDEFINED";
-            case NONE:
-            default:
-                return "NONE";
-        }
-    }
-
-    [[nodiscard]] std::string repr() const {
-        std::string str;
-        switch (kind) {
-            case CHARACTER:
-                str = std::format(
-                    "EventInfo{{ .kind={0}, .is_ctrl={1}, wchar: '{2}' oct:{3:#o} U+{3:04X} dec:{3:d}  }}",
-                                kind_name(), is_ctrl, to_utf8(character) , character  );
-                break;
-            case KEYCODE:
-                str = std::format(
-                    "EventInfo{{ .kind={0}, .is_ctrl={1}, .key_code: oct:{2:#o} 0x{2:04X} dec:{2:d} }}",
-                        kind_name(), is_ctrl, key_code );
-                break;
-            case MOUSE:
-                str = std::format(
-                    "EventInfo{{ .kind={}, .x={}, .y={}, .bstate=0x{:04X} }}",
-                        kind_name(), m_event.x, m_event.y, m_event.bstate );
-                break;
-            case UNDEFINED: {
-                str = "EventInfo{ .kind=UNDEFINED";
-                const wint_t *ptr = undef_seq;
-                while ( *ptr ) {
-                    str += std::format(
-                    ", {0:#o}|0x{0:04X}", *ptr++ );
-                }
-                break;
-            }
-            case ERROR:
-                str = std::format(
-                    "EventInfo{{ .kind=ERROR }}" );
-                break;
-            case NONE:
-            default:
-                str = std::format(
-                    "EventInfo{{ .kind=NONE, .key_code: oct:{0:#o} 0x{0:04X} dec:{0:d} }}", key_code );
-                break;
-        }
-        return str;
-    }
-};
 
 
 // -----------------------------------------------------------------

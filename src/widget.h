@@ -30,6 +30,7 @@ Widget controllers: input-to-model logic.
 #include <vector>
 
 #include "ncutils.h"
+#include "events.h"
 
 namespace mazes_n_things {
 struct Layout;

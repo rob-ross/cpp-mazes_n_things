@@ -37,65 +37,6 @@ namespace mazes_n_things {
 
 
 
-EventInfo::EventInfo( int wget_wch_result,  wint_t ch ) {
-    if (wget_wch_result == OK) {
-        kind = EventInfo::CHARACTER;
-        character = ch;
-        if (ch < 0x20 or ch == KEY_DELETE) {
-            is_ctrl = true;
-        }
-    } else if (wget_wch_result == KEY_CODE_YES) {
-        if (ch == KEY_MOUSE) {
-            MEVENT mevent;
-            if (getmouse(&mevent) == OK) {
-                kind = EventInfo::MOUSE;
-                m_event = mevent;
-            } else {
-                log_printlnf("EventInfo::EventInfo() : getmouse() failed");
-            }
-        } else {
-            kind = EventInfo::KEYCODE;
-            key_code = ch;
-        }
-    } else if ( wget_wch_result == ERR ) {
-        kind = ERROR;
-        character = 0;
-    }
-}
-
-EventInfo::EventInfo( wint_t *ch ) : kind{ UNDEFINED }, undef_seq{} {
-    int i = 0;
-    while ( *ch and i < 32 ) {
-        undef_seq[i++] = *ch++;
-    }
-}
-
-EventInfo EventInfo::nextEvent(WINDOW *win_ptr) {
-    wint_t ch;
-    int ret = wget_wch(win_ptr, &ch);
-    if (ret == ERR) {
-        return EventInfo{ERR, 0};
-    }
-    if ( ret == OK && ch == 27) {
-        wint_t buf[32]{};
-        buf[0] = KEY_ESC;
-        int char_count = drain_event_buffer(win_ptr, &buf[1]);
-        if (char_count == 0 ) {
-            return EventInfo{ret, ch};
-        }
-        // undefined key sequence
-        return EventInfo{ buf };
-    }
-    return EventInfo{ret, ch};
-
-    // Some terminals encode Shift+Option+Arrow as ESC followed by
-    // the ncurses key code (for example KEY_LEFT == 0x0104), not
-    // as one byte escape sequence that define_key() can match.
-    // In general, if we get an ESC character immediately followed by
-    // other characters, ncurses is returning an unmapped sequence.
-    // so we will collect these characters and report them as not defined.
-}
-
 // -----------------------------------------------------------------
 //      mouse handling
 // -----------------------------------------------------------------
@@ -106,13 +47,13 @@ void set_mouse_enabled(bool enable) {
         mousemask(ALL_MOUSE_EVENTS, nullptr);
         mouseinterval(25);
         // 2. Instruct terminal emulator to capture clicks
-        printf("\033[?1000h");
+        printf("\033[?1000h\033[?1006h");
         fflush(stdout);
     } else {
         // 1. Disable ncurses mouse parsing
         mousemask(0, nullptr);
         // 2. Instruct terminal emulator to restore native selection
-        printf("\033[?1002l\033[?1000l");
+        printf("\033[?1002l\033[?1000l\033[?1006l");
         fflush(stdout);
     }
 }
@@ -343,13 +284,14 @@ static void cleanup_terminal() {
     // - \033[?1003l: Disable Any-Event Mouse Tracking
     // - \033[?1002l: Disable Button-Motion Mouse Tracking
     // - \033[?1000l: Disable Normal Mouse Tracking
+    // - \033[?1006l Disable SGR mouse event encoding
     // - \033[?25h:   Ensure cursor is visible
     // - \033[0m:     Reset all text rendition attributes
     //  \033]22;\033\\ Restore default mouse pointer
     // - \033[?1049l: Leave the terminal alternate screen used by ncurses
     //
 
-    constexpr char reset_seq[] = "\033[?2004l\033[?1003l\033[?1002l\033[?1000l\033[?25h\033[0m\033]22;\033\\\033[?1049l";
+    constexpr char reset_seq[] = "\033[?2004l\033[?1003l\033[?1002l\033[?1000l\033[?1006l\033[?25h\033[0m\033]22;\033\\\033[?1049l";
     write(STDOUT_FILENO, reset_seq, sizeof(reset_seq) - 1);
 
     if (!isendwin()) {
@@ -378,7 +320,7 @@ extern "C" const char *__asan_default_options() {
 // Only async-signal-safe operations belong in this path.  In particular,
 // do not call ncurses (endwin/isendwin) after a fatal signal.
 static void restore_terminal_from_signal() {
-    constexpr char reset_seq[] = "\033[?2004l\033[?1003l\033[?1002l\033[?1000l\033[?25h\033[0m\033]22;\033\\\033[?1049l";
+    constexpr char reset_seq[] = "\033[?2004l\033[?1006l\033[?1003l\033[?1002l\033[?1000l\033[?25h\033[0m\033]22;\033\\\033[?1049l";
     const int saved_errno = errno;
 
     // ASan invokes this hook before printing and may subsequently raise
