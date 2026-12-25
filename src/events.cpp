@@ -7,6 +7,8 @@
 
 #include "events.h"
 
+#include <cstring>
+
 #include "keys.h"
 #include "ncutils.h"
 
