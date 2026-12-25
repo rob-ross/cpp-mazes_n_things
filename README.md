@@ -8,7 +8,7 @@ Portable C++23 maze experiments built with CMake.
 
 - CMake 3.28 or newer
 - A C23 and C++23 compiler
-- `ncurses`
+- `ncurses` - tested against v6.6
 - macOS or Linux
 
 Windows is not supported yet. On the first configure, CMake fetches and builds
