@@ -103,6 +103,7 @@ add_executable(mazes_n_things
         src/colors.cpp
         src/widget.cpp
         src/text_input.cpp
+        src/events.cpp
 
 )
 target_include_directories(mazes_n_things PRIVATE ${PROJ_INCLUDE_DIR})
