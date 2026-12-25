@@ -525,8 +525,10 @@ int main(int argc, const char * logfile_path) {
     // app, you might adjust this number depending on where on the screen the mouse is, or what window has the focus.
     mouseinterval(25); // in ms. default is ~167ms.
 
+
     // if needed : set_mouse_enabled(true); enable_bracketed_paste(input_win)
     set_mouse_enabled(true);
+    mouseinterval(100);
 
     // has_mouse() must be called *after* mousemask(ALL_MOUSE_EVENTS, nullptr);
     if (has_mouse()) {
@@ -576,6 +578,15 @@ int main(int argc, const char * logfile_path) {
 
     define_known_keys();
     // define custom keys here
+
+
+
+    //print ncurses runtime version info
+    log_printlnf("NCURSES_MOUSE_VERSION=%d", NCURSES_MOUSE_VERSION);
+    log_printlnf("BUTTON_CTRL=0x%016lx", static_cast<unsigned long>(BUTTON_CTRL));
+    log_printlnf("BUTTON_SHIFT=0x%016lx", static_cast<unsigned long>(BUTTON_SHIFT));
+    log_printlnf("BUTTON_ALT=0x%016lx", static_cast<unsigned long>(BUTTON_ALT));
+    log_printlnf("REPORT_MOUSE_POSITION=0x%016lx", static_cast<unsigned long>(REPORT_MOUSE_POSITION));
 
     main_event_loop(*main_layout);
 
