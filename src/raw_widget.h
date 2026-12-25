@@ -37,7 +37,8 @@ struct RawWindowController {
     static bool handle_mouse_event( const WidgetContext& context,  RawWindowModel& model, RawWindowView& view, MEVENT event) {
         // todo temp testing. Put up a popup menu
         // todo put the window up near the mouse click.
-        if ( (event.bstate & BUTTON3_CLICKED) || (event.bstate & BUTTON3_PRESSED) ) {
+        MEventInfo mevent{event};
+        if (mevent.isPressOrClick() and mevent.button_num == 3 ) {
             MenuPopupManager::getInstance().activate_popup(1, {event.x, event.y});
         }
         return true;
